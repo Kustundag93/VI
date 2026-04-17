@@ -41,8 +41,9 @@ from vi.portfolio import get_portfolio_state                       # noqa: E402
 log = logging.getLogger(__name__)
 
 
-# ---- Quality gate (deep_dive_email ile aynı) -----------------------------
-
+# =============================================================================
+# Quality gate (deep_dive_email ile aynı)
+# =============================================================================
 _MIN_MOS: float = 0.15
 _MAX_MOS: float = 0.60
 _MIN_PIOTROSKI: int = 7
@@ -63,8 +64,9 @@ def _passes_quality_gate(c) -> bool:
     return True
 
 
-# ---- Claude headless prompt (JSON karar) ---------------------------------
-
+# =============================================================================
+# Claude headless — structured JSON prompt
+# =============================================================================
 _SYSTEM_PROMPT = (
     "You are a value investment decision engine. The user prompt contains a "
     "fully self-contained analysis task with all necessary data. Do NOT ask "
@@ -177,7 +179,6 @@ def _strip_code_fence(text: str) -> str:
     """Claude bazen JSON'u ```json ... ``` içinde dönebilir."""
     t = text.strip()
     if t.startswith("```"):
-        # ilk newline'a kadar olan ```json satırını sil
         first_nl = t.find("\n")
         if first_nl > 0:
             t = t[first_nl + 1:]
@@ -208,8 +209,9 @@ def _run_claude_json(prompt: str, *, binary: str, timeout: int = 240) -> Optiona
         return None
 
 
-# ---- DB: pending_approvals tablosu --------------------------------------
-
+# =============================================================================
+# DB: pending_approvals table
+# =============================================================================
 _APPROVAL_SCHEMA = """
 CREATE TABLE IF NOT EXISTS pending_approvals (
     approval_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -268,111 +270,798 @@ def _save_proposal(conn, proposal: dict) -> int:
     return int(cur.lastrowid)
 
 
-# ---- Email ---------------------------------------------------------------
+# =============================================================================
+# Translations — enum → Türkçe plain language
+# =============================================================================
+_CATALYST_LABELS: dict[str, str] = {
+    "earnings_normalization": "Kârlılık normalizasyonu",
+    "spinoff_restructuring": "Spinoff / yeniden yapılanma",
+    "capital_allocation_change": "Sermaye dağılımı değişikliği",
+    "regulation_change": "Regülasyon değişikliği",
+    "management_change": "Yönetim değişikliği",
+    "asset_monetization": "Varlık monetizasyonu",
+    "secular_trend_shift": "Uzun vadeli trend değişimi",
+}
 
+
+_MOAT_LABELS: dict[str, str] = {
+    "wide":   "Wide — 15+ yıl sürdürülebilir avantaj",
+    "medium": "Medium — yaklaşık 8 yıl rekabet koruması",
+    "narrow": "Narrow — yaklaşık 4 yıl zayıf koruma",
+    "none":   "None — belirgin moat yok",
+}
+
+
+def _catalyst_label(tip: str) -> str:
+    return _CATALYST_LABELS.get(tip, tip.replace("_", " ").title())
+
+
+def _moat_label(tier: str) -> str:
+    return _MOAT_LABELS.get(tier, tier.title() if tier else "—")
+
+
+def _moat_short(tier: str) -> str:
+    return (tier or "—").capitalize()
+
+
+def _expected_loss(pre_mortem: list) -> float:
+    """E[loss] = Σ olasılık × kayıp (olasılık ağırlıklı beklenen kayıp)."""
+    total = 0.0
+    for s in pre_mortem or []:
+        p = s.get("olasilik", 0) or 0
+        l = s.get("kayip_pct", 0) or 0
+        total += p * l
+    return total
+
+
+def _fetch_company_name(conn, ticker: str) -> str:
+    row = conn.execute(
+        "SELECT name FROM companies WHERE ticker = ?", (ticker,),
+    ).fetchone()
+    return row["name"] if row else ""
+
+
+# =============================================================================
+# CSS — weekly/deep_dive paralel, propose-özgü ASK card stili
+# =============================================================================
 _EMAIL_CSS = """
 <style>
-  body { font-family: -apple-system, 'Segoe UI', sans-serif; max-width: 700px; margin: 20px auto; color: #222; }
-  .card { background: #f9fafb; border-left: 4px solid #3b82f6; padding: 20px 24px; border-radius: 6px; }
-  h1 { margin: 0 0 8px 0; color: #111; font-size: 24px; }
-  .meta { color: #555; font-size: 14px; margin-bottom: 16px; }
-  .rationale { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 14px 18px; border-radius: 4px; margin: 20px 0; font-size: 15px; line-height: 1.55; }
-  .numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; font-size: 14px; margin: 16px 0; }
-  .numbers dt { color: #666; }
-  .numbers dd { margin: 0; font-weight: 600; }
-  .cta { background: #dbeafe; border: 2px solid #3b82f6; padding: 16px; border-radius: 6px; text-align: center; font-size: 15px; }
-  .cta code { background: #fff; padding: 2px 8px; border-radius: 4px; font-size: 16px; }
-  details { margin: 14px 0; }
-  summary { cursor: pointer; font-weight: 600; color: #374151; }
-  .note { font-size: 12px; color: #999; margin-top: 20px; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: #fafaf9;
+    color: #1e293b;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 28px 20px 48px;
+    font-size: 15px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    letter-spacing: -0.005em;
+  }
+  h1 {
+    font-size: 26px; font-weight: 700;
+    letter-spacing: -0.025em; color: #0f172a;
+    margin: 0; line-height: 1.2;
+  }
+  h2 {
+    font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: #64748b;
+    margin: 32px 0 12px 0; padding: 0; border: none;
+  }
+  h3 {
+    font-size: 16px; font-weight: 700;
+    color: #0f172a; margin: 0;
+    letter-spacing: -0.01em;
+  }
+  p { margin: 0 0 10px 0; }
+  code { font-family: 'SF Mono', 'Monaco', 'Consolas', 'Liberation Mono', monospace; }
+  :root { color-scheme: light; }
+  body { color-scheme: light; }
+
+  /* ---------- Doc header ---------- */
+  .doc-header {
+    padding-bottom: 16px;
+    border-bottom: 1px solid #e8eae6;
+    margin-bottom: 18px;
+  }
+  .doc-header .brand {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: #64748b;
+    margin-bottom: 6px;
+  }
+  .doc-header .title {
+    font-size: 24px; font-weight: 700; letter-spacing: -0.025em;
+    color: #0f172a; line-height: 1.2;
+  }
+  .doc-header .date { font-size: 13px; color: #8a8f85; margin-top: 4px; }
+
+  /* ---------- Agent warning ---------- */
+  .agent-warn {
+    background: #fef3c7;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #d97706;
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin: 16px 0 24px 0;
+  }
+  .agent-warn .head {
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    color: #92400e; margin-bottom: 5px;
+  }
+  .agent-warn .body {
+    font-size: 13.5px; color: #78350f;
+    line-height: 1.6; margin: 0;
+  }
+  .agent-warn .body b { color: #4a2d0a; }
+
+  /* ---------- THE ASK CARD — büyük, prominent ---------- */
+  .ask {
+    background: #ffffff;
+    border: 1px solid #e8eae6;
+    border-radius: 14px;
+    padding: 26px 28px;
+    margin: 20px 0 32px 0;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.04);
+  }
+  .ask-label {
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.12em; text-transform: uppercase;
+    color: #0d9488; margin-bottom: 12px;
+  }
+  .ask-ticker-row {
+    margin-bottom: 8px; line-height: 1.2;
+  }
+  .ask-ticker {
+    font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
+    font-weight: 700; font-size: 28px;
+    color: #0f172a; letter-spacing: -0.02em;
+    margin-right: 12px;
+  }
+  .ask-name {
+    font-size: 18px; font-weight: 600;
+    color: #1e293b; letter-spacing: -0.015em;
+  }
+  .ask-sector {
+    font-size: 13px; color: #8a8f85;
+    margin-bottom: 20px;
+  }
+  .ask-order {
+    background: #fafaf9;
+    border-radius: 10px;
+    padding: 18px 22px;
+    margin: 16px 0;
+    font-size: 17px;
+    color: #0f172a;
+    text-align: center;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .ask-order b {
+    color: #0d9488; font-weight: 700;
+  }
+  .ask-order .x { color: #8a8f85; margin: 0 8px; font-weight: 400; }
+  .ask-context {
+    font-size: 13px; color: #4a5568;
+    text-align: center;
+    margin: -6px 0 20px 0; line-height: 1.6;
+  }
+  .ask-context b { color: #0f172a; }
+
+  /* Action pair — EVET / HAYIR */
+  .actions {
+    display: table; width: 100%;
+    border-spacing: 10px 0;
+    margin: 16px -10px 10px -10px;
+    table-layout: fixed;
+  }
+  .action {
+    display: table-cell;
+    width: 50%;
+    padding: 16px 14px;
+    border-radius: 10px;
+    text-align: center;
+    vertical-align: top;
+    border: 2px solid;
+  }
+  .action.approve {
+    background: #ecfdf5;
+    border-color: #0d9488;
+  }
+  .action.reject {
+    background: #fafaf9;
+    border-color: #94a3b8;
+  }
+  .action .label {
+    font-size: 10.5px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .action.approve .label { color: #065f46; }
+  .action.reject  .label { color: #475569; }
+  .action .cmd {
+    font-family: 'SF Mono', 'Monaco', monospace;
+    font-size: 18px; font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 4px 0 6px 0;
+  }
+  .action.approve .cmd { color: #065f46; }
+  .action.reject  .cmd { color: #1e293b; }
+  .action .hint {
+    font-size: 11.5px;
+    color: #4a5568;
+    line-height: 1.5;
+  }
+  .ask-expiry {
+    font-size: 12px; color: #8a8f85;
+    text-align: center; margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed #e8eae6;
+  }
+
+  /* ---------- KPI strip (confidence profile) ---------- */
+  .kpi-row {
+    display: table; width: 100%;
+    table-layout: fixed;
+    background: #ffffff;
+    border: 1px solid #e8eae6;
+    border-radius: 12px;
+    padding: 14px 0;
+    margin: 12px 0;
+  }
+  .kpi-cell {
+    display: table-cell; text-align: center;
+    padding: 4px 8px;
+    border-right: 1px solid #e8eae6;
+    vertical-align: middle;
+  }
+  .kpi-cell:last-child { border-right: none; }
+  .kpi-num {
+    font-size: 20px; font-weight: 700;
+    color: #0f172a; line-height: 1.15;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-label {
+    font-size: 10.5px; font-weight: 600;
+    color: #8a8f85; letter-spacing: 0.08em;
+    text-transform: uppercase; margin-top: 4px;
+  }
+
+  /* ---------- Section block (generic) ---------- */
+  .section-block {
+    background: #ffffff;
+    border: 1px solid #e8eae6;
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin: 12px 0;
+  }
+  .section-block h3 { margin-bottom: 10px; }
+  .section-block .lede {
+    font-size: 13.5px; color: #4a5568;
+    margin: 4px 0 12px 0;
+  }
+  .section-block p {
+    font-size: 14.5px; color: #1e293b;
+    line-height: 1.7; margin: 0 0 10px 0;
+  }
+  .section-block p:last-child { margin-bottom: 0; }
+
+  /* ---------- Rationale ---------- */
+  .rationale-prose {
+    font-size: 15px; color: #1e293b;
+    line-height: 1.75; margin: 0;
+  }
+
+  /* ---------- Catalyst meta pills ---------- */
+  .pill-row {
+    margin-top: 10px;
+  }
+  .pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin-right: 6px;
+    margin-bottom: 4px;
+    background: #f1f5f9;
+    color: #334155;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill.time { background: #e0e7ff; color: #3730a3; }
+  .pill.prob { background: #ecfdf5; color: #065f46; }
+
+  /* ---------- Pre-mortem table ---------- */
+  table.premortem {
+    width: 100%;
+    border-collapse: separate; border-spacing: 0;
+    margin-top: 8px;
+    font-size: 13.5px;
+  }
+  table.premortem th {
+    background: transparent;
+    text-align: left;
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.07em; text-transform: uppercase;
+    color: #8a8f85;
+    padding: 6px 10px 8px 10px;
+    border-bottom: 1px solid #e8eae6;
+  }
+  table.premortem th.num { text-align: right; }
+  table.premortem td {
+    padding: 10px;
+    border-bottom: 1px solid #f1f5f9;
+    color: #1e293b;
+    line-height: 1.5;
+  }
+  table.premortem td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  table.premortem tr:last-child td { border-bottom: none; }
+  table.premortem tfoot td {
+    border-top: 2px solid #e8eae6;
+    border-bottom: none;
+    padding-top: 12px;
+    color: #1e293b;
+  }
+  table.premortem tfoot .expected {
+    color: #c2410c; font-weight: 700;
+    font-size: 15px;
+  }
+
+  /* ---------- Invalidation list ---------- */
+  ul.invalidation {
+    margin: 8px 0 0 0;
+    padding-left: 22px;
+  }
+  ul.invalidation li {
+    margin: 6px 0;
+    color: #1e293b;
+    line-height: 1.6;
+    font-size: 14px;
+  }
+
+  /* ---------- Thesis grid (3 rows) ---------- */
+  .thesis-grid { margin-top: 10px; }
+  .thesis-row {
+    padding: 10px 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .thesis-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .thesis-row:first-child { padding-top: 0; }
+  .thesis-label {
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: #64748b;
+    margin-bottom: 4px;
+  }
+  .thesis-text {
+    font-size: 14.5px; color: #1e293b;
+    line-height: 1.65;
+  }
+
+  /* ---------- Ask repeat (bottom) ---------- */
+  .ask.bottom {
+    margin-top: 36px;
+    background: #f8f7f4;
+    border: 1px solid #d4d8d4;
+  }
+  .ask.bottom .ask-label { color: #475569; }
+  .ask.bottom .ask-title {
+    font-size: 17px; font-weight: 700;
+    color: #0f172a; margin-bottom: 8px;
+    letter-spacing: -0.015em;
+  }
+  .ask.bottom .ask-desc {
+    font-size: 14px; color: #4a5568;
+    line-height: 1.6; margin-bottom: 6px;
+  }
+
+  /* ---------- Methodology ---------- */
+  .methodology {
+    background: #ffffff; border: 1px solid #e8eae6;
+    border-radius: 12px; padding: 20px 22px;
+  }
+  .methodology .terms {
+    font-size: 13px; margin: 0;
+  }
+  .methodology .terms dt {
+    font-weight: 700; color: #334155;
+    margin-top: 10px;
+    font-size: 13px;
+    letter-spacing: -0.005em;
+  }
+  .methodology .terms dt:first-child { margin-top: 0; }
+  .methodology .terms dd {
+    color: #4a5568; margin: 2px 0 0 0;
+    line-height: 1.65; font-size: 13px;
+  }
+  .methodology-close {
+    margin-top: 16px; padding-top: 12px;
+    border-top: 1px dashed #e8eae6;
+    font-size: 12.5px; color: #4a5568; line-height: 1.6;
+  }
+  .methodology-close b { color: #0f172a; }
+
+  /* ---------- Footer ---------- */
+  footer {
+    margin-top: 36px; padding-top: 16px;
+    border-top: 1px solid #e8eae6;
+    font-size: 11.5px; color: #8a8f85;
+    text-align: center; line-height: 1.7;
+  }
+  footer code {
+    background: #fafaf9; color: #4a5568;
+    padding: 1px 6px; border-radius: 4px;
+    font-size: 11px;
+  }
 </style>
 """
 
 
-def _render_proposal_email(proposal: dict) -> str:
+# =============================================================================
+# Render helpers
+# =============================================================================
+def _render_header(ticker: str, company_name: str, now: datetime) -> str:
+    months = [
+        "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+        "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+    ]
+    date_str = f"{now.day} {months[now.month - 1]} {now.year}"
+    subtitle = f"{ticker}" + (f" · {company_name}" if company_name else "")
+    return f"""
+    <div class="doc-header">
+      <div class="brand">VI Pozisyon Önerisi</div>
+      <div class="title">Onay Gerekiyor — {html.escape(subtitle)}</div>
+      <div class="date">{date_str}</div>
+    </div>"""
+
+
+def _render_agent_warning() -> str:
+    return """
+    <div class="agent-warn">
+      <div class="head">⚠️ Agent önerisi — nihai karar senin</div>
+      <p class="body">
+        Aşağıdaki thesis, moat ve Kelly değerlendirmeleri <b>Claude'un otomatik
+        ön önerileridir</b>. Onayladığında IBKR <b>paper hesabına</b> order
+        gönderilir (gerçek para değil; süreç test ediliyor). Her karar
+        <b>decision_logs</b>'a düşer.
+      </p>
+    </div>"""
+
+
+def _render_ask_card(
+    proposal: dict, company_name: str, portfolio_value: float,
+) -> str:
     t = proposal["ticker"]
-    conv = proposal.get("conviction", 0)
-    risk = proposal.get("risk", 0)
+    shares = int(proposal.get("shares") or 0)
+    spot = float(proposal.get("spot_price") or 0)
+    dolar = float(proposal.get("dolar_miktar") or (shares * spot))
     kelly_pct = (proposal.get("kelly_pct") or 0) * 100
-    shares = proposal.get("shares", 0)
-    spot = proposal.get("spot_price", 0)
-    dolar = proposal.get("dolar_miktar", 0)
-    thesis = proposal.get("thesis", {})
-    catalyst = proposal.get("catalyst", {})
-    inv = proposal.get("invalidation", [])
-    pm = proposal.get("pre_mortem", [])
+    sector = proposal.get("sector", "") or "—"
+
+    # Portföy context
+    if portfolio_value and portfolio_value > 0:
+        port_line = (
+            f'Portföyün <b>%{kelly_pct:.1f}</b>\'ı '
+            f'· toplam portföy ≈ <b>${portfolio_value:,.0f}</b>'
+        )
+    else:
+        port_line = f'Kelly matrisi önerisi: <b>%{kelly_pct:.1f}</b>'
+
+    return f"""
+    <div class="ask">
+      <div class="ask-label">🎯 Onay gerekiyor</div>
+
+      <div class="ask-ticker-row">
+        <span class="ask-ticker">{html.escape(t)}</span>
+        <span class="ask-name">{html.escape(company_name) if company_name else ""}</span>
+      </div>
+      <div class="ask-sector">{html.escape(sector)}</div>
+
+      <div class="ask-order">
+        <b>{shares} adet</b>
+        <span class="x">×</span>
+        <b>${spot:,.2f}</b>
+        <span class="x">=</span>
+        <b>${dolar:,.0f}</b>
+      </div>
+      <div class="ask-context">{port_line}</div>
+
+      <div class="actions">
+        <div class="action approve">
+          <div class="label">✓ Onayla</div>
+          <div class="cmd">EVET {html.escape(t)}</div>
+          <div class="hint">Reply at — paper order gider</div>
+        </div>
+        <div class="action reject">
+          <div class="label">✗ Reddet</div>
+          <div class="cmd">HAYIR {html.escape(t)}</div>
+          <div class="hint">Reply at — teklif iptal</div>
+        </div>
+      </div>
+
+      <div class="ask-expiry">
+        ⏰ 3 gün içinde yanıt gelmezse teklif otomatik iptal olur.
+      </div>
+    </div>"""
+
+
+def _render_kpi_strip(proposal: dict) -> str:
+    conv = int(proposal.get("conviction", 0) or 0)
+    risk = int(proposal.get("risk", 0) or 0)
+    kelly_pct = (proposal.get("kelly_pct") or 0) * 100
+    moat = _moat_short(proposal.get("moat_tier", ""))
+    timeline = int((proposal.get("catalyst") or {}).get("timeline_ay", 0) or 0)
+
+    return f"""
+    <div class="kpi-row">
+      <div class="kpi-cell">
+        <div class="kpi-num">{conv}/5</div>
+        <div class="kpi-label">Güven</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-num">{risk}/5</div>
+        <div class="kpi-label">Risk</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-num">{html.escape(moat)}</div>
+        <div class="kpi-label">Moat</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-num">~{timeline} ay</div>
+        <div class="kpi-label">Catalyst</div>
+      </div>
+    </div>"""
+
+
+def _render_rationale(proposal: dict) -> str:
     rat = proposal.get("rationale_tr", "")
+    if not rat:
+        return ""
+    return f"""
+    <div class="section-block">
+      <h3>Neden bu öneri?</h3>
+      <p class="rationale-prose">{html.escape(rat)}</p>
+    </div>"""
 
-    inv_list = "".join(f"<li>{html.escape(i)}</li>" for i in inv)
-    pm_list = "".join(
-        f"<li>{html.escape(s.get('senaryo',''))} "
-        f"(olasılık {(s.get('olasilik',0)*100):.0f}%, kayıp ~{(s.get('kayip_pct',0)*100):.0f}%)</li>"
-        for s in pm
-    )
 
-    return f"""<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">{_EMAIL_CSS}</head>
+def _render_catalyst(proposal: dict) -> str:
+    cat = proposal.get("catalyst") or {}
+    tip = cat.get("tip", "")
+    aciklama = cat.get("aciklama", "")
+    timeline = int(cat.get("timeline_ay", 0) or 0)
+    olasilik = cat.get("olasilik")
+
+    if not aciklama and not tip:
+        return ""
+
+    pills_html = f'<span class="pill time">~{timeline} ay</span>'
+    if isinstance(olasilik, (int, float)):
+        pills_html += f'<span class="pill prob">Olasılık %{olasilik*100:.0f}</span>'
+
+    return f"""
+    <div class="section-block">
+      <h3>Bu pozisyon ne zaman çalışır?</h3>
+      <p class="lede"><b>Katalizör tipi:</b> {html.escape(_catalyst_label(tip))}</p>
+      <p>{html.escape(aciklama)}</p>
+      <div class="pill-row">{pills_html}</div>
+    </div>"""
+
+
+def _render_premortem(proposal: dict) -> str:
+    pm = proposal.get("pre_mortem") or []
+    if not pm:
+        return ""
+
+    rows = []
+    for s in pm:
+        senaryo = s.get("senaryo", "")
+        olasilik = (s.get("olasilik", 0) or 0) * 100
+        kayip = (s.get("kayip_pct", 0) or 0) * 100
+        rows.append(f"""
+          <tr>
+            <td>{html.escape(senaryo)}</td>
+            <td class="num">%{olasilik:.0f}</td>
+            <td class="num">%{kayip:.0f}</td>
+          </tr>""")
+
+    exp_loss_pct = _expected_loss(pm) * 100
+
+    return f"""
+    <div class="section-block">
+      <h3>Yanlış giderse?</h3>
+      <p class="lede">Her senaryo için olasılık × kayıp hesaplanır.
+      Toplamları beklenen kayıp değerini verir.</p>
+      <table class="premortem">
+        <thead>
+          <tr>
+            <th>Senaryo</th>
+            <th class="num">Olasılık</th>
+            <th class="num">Kayıp</th>
+          </tr>
+        </thead>
+        <tbody>{"".join(rows)}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td><b>Beklenen kayıp</b><br><span style="font-size:12px;color:#8a8f85;font-weight:400;">olasılık ağırlıklı toplam</span></td>
+            <td></td>
+            <td class="num expected">%{exp_loss_pct:.1f}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>"""
+
+
+def _render_invalidation(proposal: dict) -> str:
+    inv = proposal.get("invalidation") or []
+    if not inv:
+        return ""
+    items = "".join(f"<li>{html.escape(i)}</li>" for i in inv)
+    return f"""
+    <div class="section-block">
+      <h3>Hangi durumda pozisyonu satarım?</h3>
+      <p class="lede">Thesis aşağıdaki koşullardan biri gerçekleşirse bozulur
+      — pozisyon otomatik gözden geçirmeye girer.</p>
+      <ul class="invalidation">{items}</ul>
+    </div>"""
+
+
+def _render_thesis(proposal: dict) -> str:
+    th = proposal.get("thesis") or {}
+    piyasa = th.get("piyasa", "")
+    kendi = th.get("kendi_gorusum", "")
+    fark = th.get("fark_nedeni", "")
+    moat_g = proposal.get("moat_gerekce", "")
+
+    if not any([piyasa, kendi, fark]):
+        return ""
+
+    rows = []
+    if piyasa:
+        rows.append(f"""
+        <div class="thesis-row">
+          <div class="thesis-label">Piyasa Görüşü</div>
+          <div class="thesis-text">{html.escape(piyasa)}</div>
+        </div>""")
+    if kendi:
+        rows.append(f"""
+        <div class="thesis-row">
+          <div class="thesis-label">Kendi Görüşüm</div>
+          <div class="thesis-text">{html.escape(kendi)}</div>
+        </div>""")
+    if fark:
+        rows.append(f"""
+        <div class="thesis-row">
+          <div class="thesis-label">Farkın Nedeni</div>
+          <div class="thesis-text">{html.escape(fark)}</div>
+        </div>""")
+
+    moat_block = ""
+    if moat_g:
+        moat_full = _moat_label(proposal.get("moat_tier", ""))
+        moat_block = f"""
+        <div class="thesis-row">
+          <div class="thesis-label">Moat Değerlendirmesi</div>
+          <div class="thesis-text"><b>{html.escape(moat_full)}</b><br>{html.escape(moat_g)}</div>
+        </div>"""
+
+    return f"""
+    <div class="section-block">
+      <h3>Thesis detayı</h3>
+      <div class="thesis-grid">{"".join(rows)}{moat_block}
+      </div>
+    </div>"""
+
+
+def _render_ask_bottom(ticker: str) -> str:
+    return f"""
+    <div class="ask bottom">
+      <div class="ask-label">Karar vakti</div>
+      <div class="ask-title">Onay ya da ret?</div>
+      <p class="ask-desc">Yukarıdaki detayları gördün. Kararın için bu maile reply at:</p>
+      <div class="actions">
+        <div class="action approve">
+          <div class="label">✓ Onayla</div>
+          <div class="cmd">EVET {html.escape(ticker)}</div>
+          <div class="hint">Paper order gider</div>
+        </div>
+        <div class="action reject">
+          <div class="label">✗ Reddet</div>
+          <div class="cmd">HAYIR {html.escape(ticker)}</div>
+          <div class="hint">Teklif iptal</div>
+        </div>
+      </div>
+      <div class="ask-expiry">⏰ 3 gün içinde yanıt yoksa otomatik iptal.</div>
+    </div>"""
+
+
+def _render_methodology() -> str:
+    return """
+    <div class="methodology">
+      <dl class="terms">
+        <dt>Güven (Conviction, 1–5)</dt>
+        <dd>Thesis'e güven derecesi. 5 = çok güçlü (tanıdık sektör + somut data). 4 = güçlü. 3 = ortalama. Spec gereği <b>≥4 olmadan otonom öneri çıkmaz</b>.</dd>
+        <dt>Risk (1–5)</dt>
+        <dd>Pozisyonun risk profili. 1 = defensive/öngörülebilir (consumer staples, utilities). 5 = oynak/belirsiz (early-stage, cyclical).</dd>
+        <dt>Kelly %</dt>
+        <dd>Güven × Risk matrisinden çıkan pozisyon boyutu. <b>Half-Kelly</b> kullanılır (full Kelly aşırı). Tek pozisyon tavanı %15.</dd>
+        <dt>Moat</dt>
+        <dd>Şirketin rekabet avantajı süresi. <b>Wide</b>=15+ yıl, <b>Medium</b>=~8 yıl, <b>Narrow</b>=~4 yıl, <b>None</b>=0. DCF'nin fade süresini bu belirler.</dd>
+        <dt>Catalyst</dt>
+        <dd>12–36 ay içinde değer realizasyonunu tetikleyecek somut olay. Katalizörsüz pozisyon açılmaz (Klarman kuralı).</dd>
+        <dt>Invalidation</dt>
+        <dd>Thesis'in YANLIŞ olduğunu ispatlayacak ölçülebilir koşul. Tetiklenirse pozisyon gözden geçirmeye alınır.</dd>
+        <dt>Beklenen kayıp</dt>
+        <dd>Pre-mortem senaryolarının olasılık × kayıp toplamı. Olasılık ağırlıklı "worst case" göstergesi.</dd>
+      </dl>
+      <div class="methodology-close">
+        <b>Paper trading:</b> Onay verirsen IBKR <b>paper</b> hesabına order
+        gider — gerçek para değil. Süreç + karar disiplini test ediliyor.
+      </div>
+    </div>"""
+
+
+# =============================================================================
+# Full email renderer
+# =============================================================================
+def _render_proposal_email(
+    proposal: dict, company_name: str, portfolio_value: float,
+) -> str:
+    ticker = proposal["ticker"]
+    now = datetime.now(timezone.utc)
+
+    return f"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light">
+<title>VI Pozisyon Önerisi — {html.escape(ticker)}</title>
+{_EMAIL_CSS}
+</head>
 <body>
-<div class="card">
-  <h1>{html.escape(t)} — pozisyon önerisi</h1>
-  <div class="meta">
-    {html.escape(proposal.get("sector", ""))} · Conviction {conv}/5 · Risk {risk}/5 · Kelly %{kelly_pct:.1f}
-  </div>
 
-  <div class="rationale">
-    <b>Neden bu öneri?</b><br>
-    {html.escape(rat)}
-  </div>
+  {_render_header(ticker, company_name, now)}
 
-  <dl class="numbers">
-    <dt>Hisse fiyatı</dt><dd>${spot:.2f}</dd>
-    <dt>Önerilen adet</dt><dd>{shares} adet</dd>
-    <dt>Toplam tutar</dt><dd>${dolar:,.0f}</dd>
-    <dt>Portföy payı</dt><dd>%{kelly_pct:.1f}</dd>
-    <dt>Moat seviyesi</dt><dd>{html.escape(proposal.get("moat_tier","?"))}</dd>
-    <dt>Catalyst</dt><dd>{html.escape(catalyst.get("tip","?"))}, {catalyst.get("timeline_ay",0)} ay</dd>
-  </dl>
+  {_render_agent_warning()}
 
-  <details>
-    <summary>Thesis detayı (3-bileşen)</summary>
-    <p><b>Piyasa görüşü:</b> {html.escape(thesis.get("piyasa",""))}</p>
-    <p><b>Kendi görüşüm:</b> {html.escape(thesis.get("kendi_gorusum",""))}</p>
-    <p><b>Fark nedeni:</b> {html.escape(thesis.get("fark_nedeni",""))}</p>
-  </details>
+  {_render_ask_card(proposal, company_name, portfolio_value)}
 
-  <details>
-    <summary>Catalyst detayı</summary>
-    <p>{html.escape(catalyst.get("aciklama",""))}<br>
-    <i>Timeline: {catalyst.get("timeline_ay",0)} ay · Olasılık: {(catalyst.get("olasilik",0)*100):.0f}%</i></p>
-  </details>
+  <h2>Karar Profili</h2>
+  {_render_kpi_strip(proposal)}
 
-  <details>
-    <summary>Invalidation criteria (hangi durumda thesis yanlıştır)</summary>
-    <ul>{inv_list}</ul>
-  </details>
+  <h2>Analiz</h2>
+  {_render_rationale(proposal)}
+  {_render_catalyst(proposal)}
+  {_render_premortem(proposal)}
+  {_render_invalidation(proposal)}
+  {_render_thesis(proposal)}
 
-  <details>
-    <summary>Pre-mortem senaryoları</summary>
-    <ul>{pm_list}</ul>
-  </details>
+  {_render_ask_bottom(ticker)}
 
-  <div class="cta">
-    <b>Onay vermek için bu maile şu şekilde reply at:</b><br><br>
-    <code>EVET {t}</code> &nbsp;&nbsp; veya &nbsp;&nbsp; <code>HAYIR {t}</code>
-    <br><br>
-    <small>Onayın 3 gün içinde gelmezse teklif otomatik iptal olur. Gerçek order ancak "EVET" ile gider.</small>
-  </div>
+  <h2>Kavramlar</h2>
+  {_render_methodology()}
 
-  <div class="note">
-    Bu öneri agent'ın otonom analizidir — nihai karar senindir.
-    Conviction {conv}/5, Risk {risk}/5 kombinasyonu spec'in half-Kelly matrisinden
-    %{kelly_pct:.1f} portföy payına işaret ediyor (tek pozisyon tavanı %15).
-  </div>
-</div>
-</body></html>"""
+  <footer>
+    VI Agent · {now.strftime('%Y-%m-%d')}<br>
+    Paper trading · IBKR · Her karar <code>decision_logs</code>'a düşer
+  </footer>
+
+</body>
+</html>"""
 
 
-# ---- Main ---------------------------------------------------------------
-
+# =============================================================================
+# main
+# =============================================================================
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     p = argparse.ArgumentParser()
@@ -424,9 +1113,10 @@ def main() -> int:
 
         # Karar
         karar = result.get("karar", "PAS")
-        # Proposal'a ticker metadata da ekle
+        # Proposal'a metadata ekle
         result["sector"] = c.sector
         result["spot_price"] = c.spot_price
+        result["portfolio_value"] = portfolio_value
 
         if karar == "AC":
             ac_count += 1
@@ -439,11 +1129,17 @@ def main() -> int:
             if not args.no_email:
                 try:
                     from vi.notifications import send_email
-                    html_body = _render_proposal_email(result)
+                    company_name = _fetch_company_name(conn, c.ticker)
+                    html_body = _render_proposal_email(
+                        result, company_name, portfolio_value,
+                    )
+                    shares = int(result.get("shares") or 0)
+                    spot = float(result.get("spot_price") or 0)
+                    dolar = float(result.get("dolar_miktar") or (shares * spot))
+                    kelly_pct = (result.get("kelly_pct") or 0) * 100
                     subject = (
-                        f"[VI] Pozisyon önerisi: {c.ticker} — "
-                        f"%{(result.get('kelly_pct',0)*100):.1f} "
-                        f"(Conv {result.get('conviction',0)}/Risk {result.get('risk',0)})"
+                        f"[VI] Onay gerekiyor: {c.ticker} "
+                        f"{shares} adet (${dolar:,.0f} · %{kelly_pct:.1f} portföy)"
                     )
                     send_email(subject=subject, body=html_body, html=True)
                     log.info("  Email gönderildi: %s", subject)
