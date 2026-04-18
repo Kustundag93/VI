@@ -28,6 +28,8 @@ if str(_SRC) not in sys.path:
 from vi.config import DATA_DIR                              # noqa: E402
 from vi.config.thresholds import DEFAULT_DECISION            # noqa: E402
 from vi.db.connection import connect                        # noqa: E402
+from vi.format import fmt_money as _fmt_money                # noqa: E402
+from vi.format import fmt_pct                                # noqa: E402
 from vi.monitoring.weekly import run_weekly_monitoring       # noqa: E402
 from vi.pipeline import run_layer1_pipeline                  # noqa: E402
 from vi.scheduler.freshness import get_data_freshness       # noqa: E402
@@ -425,15 +427,8 @@ _CSS = """
 # =============================================================================
 # Utility helpers
 # =============================================================================
-def _fmt_money(v: float | None) -> str:
-    return f"${v:,.2f}" if v is not None else "—"
-
-
 def _fmt_pct(v: float | None, signed: bool = True) -> str:
-    if v is None:
-        return "—"
-    fmt = "+.1f" if signed else ".1f"
-    return f"{v*100:{fmt}}%"
+    return fmt_pct(v, signed=signed)
 
 
 def _mos_signal(mos: float | None) -> str:

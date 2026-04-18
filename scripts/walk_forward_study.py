@@ -27,6 +27,7 @@ if str(_SRC) not in sys.path:
 
 from vi.config import DATA_DIR                                              # noqa: E402
 from vi.db.connection import connect                                        # noqa: E402
+from vi.format import fmt_pct as _pct                                       # noqa: E402
 from vi.validation.pit_filter import pit_stage_a_passers                    # noqa: E402
 from vi.validation.walk_forward import (                                    # noqa: E402
     CohortSummary, build_cohort_returns, summarize_cohort,
@@ -57,16 +58,6 @@ def _compute_cohort_worker(
         return (year, len(passers), summary)
     finally:
         conn.close()
-
-
-def _pct(x):
-    if x is None:
-        return "—"
-    return f"{x:+.1%}"
-
-
-def _n(x):
-    return str(x) if x is not None else "—"
 
 
 def _format_summary_row(year: int, n_passers: int, s: CohortSummary) -> str:
