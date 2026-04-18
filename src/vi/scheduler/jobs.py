@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from vi.collectors import damodaran, fred, sec_edgar, sec_events, universe, yfinance_prices
+from vi.collectors import damodaran, fred, market_data, sec_edgar, sec_events, universe, yfinance_prices
 from vi.scheduler.refresh_log import refresh_session
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,13 @@ def _refresh_prices(conn: sqlite3.Connection) -> int:
         if not tickers:
             log.warning("prices: aktif ticker yok, atlandı")
             return 0
-        results = yfinance_prices.collect_all(conn, tickers, incremental=True)
+        # Batch fetcher: tek HTTP round-trip ile 100 ticker (~30 sn vs ~8 dk).
+        # Yeni eklenmiş / 60 günden eski start'lı ticker'lar otomatik tek-tek path'e düşer.
+        results = yfinance_prices.collect_all(
+            conn, tickers,
+            batch_fetcher=yfinance_prices.default_batch_fetcher,
+            incremental=True,
+        )
         state.records_updated = _sum_positive(results)
     return state.records_updated
 
@@ -134,12 +141,80 @@ def _refresh_metrics(conn: sqlite3.Connection) -> int:
     return state.records_updated
 
 
+def _refresh_market_data(conn: sqlite3.Connection) -> int:
+    """PM market_context: VIX term + SPY/ETF forward P/E.
+
+    Not: Sektör ETF'leri daily `yfinance_prices.collect_all()` call'ında
+    zaten çekiliyor — çift çekilişi önlemek için burada kaldırıldı.
+    Earnings calendar ayrı çalıştırılır (holdings bazında, PM run'da).
+    """
+    total = 0
+    with refresh_session(conn, "market_data") as state:
+        try:
+            total += market_data.refresh_vix_term(conn)
+        except Exception:
+            log.exception("VIX3M refresh başarısız")
+
+        try:
+            pe_results = market_data.refresh_forward_pe(conn)
+            total += _sum_positive(pe_results)
+        except Exception:
+            log.exception("forward P/E refresh başarısız")
+
+        state.records_updated = total
+    return total
+
+
+def _refresh_stage_c(conn: sqlite3.Connection) -> int:
+    """Stage C results'ı invalidate (sec_events update sonrası) ve yeniden hesapla.
+
+    sec_events tablosu güncellendiğinde, stage_c_results cache invalidate edilmelidir
+    çünkü red_flag_count count_red_flags() fonksiyonunda 8-K events'e bağlıdır.
+    """
+    from vi.layer1.stage_c import run_stage_c
+
+    with refresh_session(conn, "stage_c") as state:
+        # 1. Eski cache'i temizle
+        conn.execute("DELETE FROM stage_c_results")
+        conn.commit()
+        log.info("stage_c_results truncated")
+
+        # 2. Stage A passers'i al
+        stage_a_rows = conn.execute(
+            "SELECT DISTINCT ticker FROM stage_a_results WHERE passed = 1"
+        ).fetchall()
+        stage_a_tickers = [row[0] for row in stage_a_rows]
+
+        if not stage_a_tickers:
+            log.warning("stage_c: Stage A result yok")
+            state.records_updated = 0
+            return 0
+
+        # 3. Stage C yeniden hesapla
+        try:
+            results = run_stage_c(conn, stage_a_tickers, persist=True)
+            state.records_updated = len(results)
+            log.info("stage_c recomputed: %d candidates", len(results))
+        except Exception as e:
+            log.exception("stage_c recompute başarısız: %s", e)
+            state.records_updated = -1
+
+        conn.commit()
+
+    return state.records_updated
+
+
 # --- Bundled jobs ---------------------------------------------------------
 
 def _job_daily(conn: sqlite3.Connection) -> dict[str, int]:
-    """Her gün 09:00 UTC: FRED + yfinance."""
+    """Her gün 09:00 UTC: FRED + yfinance + PM market_data."""
     out: dict[str, int] = {}
-    for name, fn in (("fred", _refresh_fred), ("prices", _refresh_prices)):
+    jobs = (
+        ("fred", _refresh_fred),
+        ("prices", _refresh_prices),
+        ("market_data", _refresh_market_data),
+    )
+    for name, fn in jobs:
         try:
             out[name] = fn(conn)
         except Exception:
@@ -148,14 +223,52 @@ def _job_daily(conn: sqlite3.Connection) -> dict[str, int]:
     return out
 
 
+def _open_secondary_conn() -> sqlite3.Connection:
+    """sec_events için ayrı SQLite connection (WAL mode → paralel write güvenli)."""
+    from vi.config import DB_PATH
+    c = sqlite3.connect(DB_PATH, timeout=30.0)
+    c.row_factory = sqlite3.Row
+    return c
+
+
 def _job_weekly(conn: sqlite3.Connection) -> dict[str, int]:
-    """Pazartesi 06:00 UTC: universe → companyfacts → 8-K → metrics."""
+    """Pazartesi 06:00 UTC: universe → (companyfacts ‖ sec_events) → stage_c → metrics.
+
+    companyfacts ve sec_events bağımsız tablolar, aynı SEC endpoint'ine vurur;
+    paylaşılan SEC_RATE_LIMITER ile paralel akış toplam 5 req/s'in altında kalır.
+    """
     out: dict[str, int] = {}
-    # Sıra kritik: önce universe (companies tablosu dolsun), sonra per-CIK pull.
+
+    try:
+        out["universe"] = _refresh_universe(conn)
+    except Exception:
+        log.exception("universe haftalık job başarısız")
+        out["universe"] = -1
+
+    # Paralel: companyfacts (mevcut conn) + sec_events (yeni conn)
+    def _events_in_own_conn() -> int:
+        c2 = _open_secondary_conn()
+        try:
+            return _refresh_sec_events(c2)
+        finally:
+            c2.close()
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_events = ex.submit(_events_in_own_conn)
+        try:
+            out["companyfacts"] = _refresh_companyfacts(conn)
+        except Exception:
+            log.exception("companyfacts haftalık job başarısız")
+            out["companyfacts"] = -1
+        try:
+            out["sec_events"] = f_events.result()
+        except Exception:
+            log.exception("sec_events haftalık job başarısız")
+            out["sec_events"] = -1
+
+    # stage_c, sec_events sonrası mutlaka rebuild edilmeli (cache invalidation)
     for name, fn in (
-        ("universe", _refresh_universe),
-        ("companyfacts", _refresh_companyfacts),
-        ("sec_events", _refresh_sec_events),
+        ("stage_c", _refresh_stage_c),
         ("metrics", _refresh_metrics),
     ):
         try:
