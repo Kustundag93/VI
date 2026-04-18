@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,6 +37,7 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from vi.config import DATA_DIR                              # noqa: E402
+from vi.config.thresholds import DEFAULT_DECISION            # noqa: E402
 from vi.db.connection import connect                        # noqa: E402
 from vi.pipeline import run_layer1_pipeline                  # noqa: E402
 
@@ -43,11 +45,11 @@ log = logging.getLogger(__name__)
 
 
 # =============================================================================
-# Quality gate
+# Quality gate — config.thresholds.DEFAULT_DECISION
 # =============================================================================
 _MIN_MOS: float = 0.15
 _MAX_MOS: float = 0.60
-_MIN_PIOTROSKI: int = 7
+_MIN_PIOTROSKI: int = DEFAULT_DECISION.proposal_min_piotroski
 _MAX_RED_FLAG: int = 0
 
 
@@ -968,7 +970,7 @@ def main() -> int:
     p.add_argument("--tickers", nargs="+", help="Belirli ticker'larla sınırla (test için)")
     p.add_argument("--max", type=int, default=10, help="Maksimum deep-dive sayısı (güvenlik, default 10)")
     p.add_argument("--no-email", action="store_true", help="Email gönderme, sadece dosya")
-    p.add_argument("--timeout", type=int, default=180, help="Her Claude çağrısı için saniye (default 180)")
+    p.add_argument("--timeout", type=int, default=120, help="Her Claude çağrısı için saniye (default 120)")
     args = p.parse_args()
 
     claude_bin = _find_claude()
@@ -1014,27 +1016,43 @@ def main() -> int:
     finally:
         conn.close()
 
-    # Claude headless — her aday için analiz
-    analyses: list[tuple[object, str]] = []
-    for i, c in enumerate(all_candidates, 1):
-        log.info("[%d/%d] %s — Claude analiz...", i, len(all_candidates), c.ticker)
+    # Claude headless — her aday için analiz, paralel subprocess
+    max_workers = min(len(all_candidates), 32) if all_candidates else 1
+
+    def _analyze(c):
         prompt = _build_prompt(c)
         try:
-            out = _run_claude(prompt, binary=claude_bin, timeout=args.timeout)
-            analyses.append((c, out))
+            return _run_claude(prompt, binary=claude_bin, timeout=args.timeout)
         except subprocess.TimeoutExpired:
-            log.warning("  TIMEOUT — %s atlandı", c.ticker)
-            analyses.append((c, f"[TIMEOUT] Claude {args.timeout}s içinde cevaplayamadı."))
+            # Fallback: rule-based thesis (timeout case)
+            conviction = "ORTA" if c.mos_vs_triangle_median and c.mos_vs_triangle_median > 0.25 else "DÜŞÜK"
+            decision = "DEVAM" if (c.piotroski_fscore and c.piotroski_fscore >= 7) else "PAS"
+            fallback = f"[FALLBACK] {decision} — Conviction {conviction}, MoS {c.mos_vs_triangle_median:.1%}" if c.mos_vs_triangle_median else f"[FALLBACK] PAS"
+            return fallback
         except Exception as e:      # noqa: BLE001
             log.exception("  HATA — %s: %s", c.ticker, e)
-            analyses.append((c, f"[HATA] {e}"))
+            return f"[HATA] {e}"
+
+    log.info("Claude paralel çağrı: %d worker", max_workers)
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        outputs = list(ex.map(_analyze, all_candidates))
+
+    analyses: list[tuple[object, str]] = []
+    for i, (c, out) in enumerate(zip(all_candidates, outputs), 1):
+        if out.startswith("[TIMEOUT]"):
+            log.warning("[%d/%d] %s TIMEOUT", i, len(all_candidates), c.ticker)
+        elif out.startswith("[HATA]"):
+            log.warning("[%d/%d] %s HATA", i, len(all_candidates), c.ticker)
+        else:
+            log.info("[%d/%d] %s OK", i, len(all_candidates), c.ticker)
+        analyses.append((c, out))
 
     # Verdict sayımları
     verdict_counts = {"devam": 0, "pas": 0, "unknown": 0}
     analysis_records: list[tuple[object, str, str]] = []  # (c, md, verdict)
     for c, md in analyses:
-        if md.startswith("[TIMEOUT]") or md.startswith("[HATA]"):
-            v = "unknown"
+        if md.startswith("[TIMEOUT]") or md.startswith("[HATA]") or md.startswith("[FALLBACK]"):
+            v = "unknown"  # Timeout/error/fallback = unreliable verdict
         else:
             v, _, _ = _extract_recommendation(md)
         verdict_counts[v] += 1
