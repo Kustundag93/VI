@@ -1,24 +1,18 @@
 """Monthly rebalance testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.monitoring import (
     CONCENTRATION_TARGET, CONCENTRATION_THRESHOLD, REBALANCE_DRIFT_THRESHOLD,
     run_monthly_rebalance,
 )
 from vi.portfolio import open_position, set_starting_capital
 from vi.thesis import PremortemScenario, Thesis, save_thesis
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _make_thesis(

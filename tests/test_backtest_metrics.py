@@ -1,6 +1,8 @@
 """Backtest performance metrics testleri (alpha/beta/Sharpe/drawdown/benchmark)."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import math
 import sqlite3
 
@@ -10,14 +12,6 @@ from vi.backtest import (
     BacktestConfig, PerformanceMetrics, compute_metrics,
     fetch_benchmark_values, run_backtest,
 )
-from vi.db.schema import SCHEMA_SQL
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 # ---- compute_metrics ----

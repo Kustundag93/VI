@@ -1,19 +1,13 @@
 """Backtest runner testleri — synthetic multi-year data."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
 from vi.backtest import BacktestConfig, BacktestReport, run_backtest
-from vi.db.schema import SCHEMA_SQL
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _seed_company(conn, ticker, sector="Information Technology"):

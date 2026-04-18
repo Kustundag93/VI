@@ -1,22 +1,16 @@
 """Decision checklist runner testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
 from vi.catalyst import Catalyst, save_catalyst
-from vi.db.schema import SCHEMA_SQL
 from vi.decision import AGENT_INPUT_ITEMS, run_decision_checklist
 from vi.portfolio.schema import PortfolioState, SectorExposure
 from vi.thesis import PremortemScenario, Thesis
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _premortem(n: int = 3) -> list[PremortemScenario]:

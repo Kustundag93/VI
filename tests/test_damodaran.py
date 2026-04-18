@@ -5,6 +5,8 @@ SQLite write path in-memory DB ile doğrulanır.
 """
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -16,7 +18,6 @@ from vi.collectors.damodaran import (
     DATASET_FILES, _find_header_row, _find_industry_column,
     dataset_url, parse_dataset, upsert_company_mapping, upsert_dataset,
 )
-from vi.db.schema import SCHEMA_SQL
 
 
 def test_dataset_file_count_matches_spec():
@@ -70,13 +71,6 @@ def test_parse_dataset_extracts_long_format(tmp_path: Path):
         (out["industry_name"] == "Software") & (out["metric_name"] == "WACC")
     ]["metric_value"].iloc[0]
     assert software_wacc == pytest.approx(0.082)
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def test_upsert_dataset_writes_rows():

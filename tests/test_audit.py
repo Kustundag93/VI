@@ -1,6 +1,8 @@
 """Audit log testleri — decision + monitoring persistence."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
@@ -11,17 +13,9 @@ from vi.audit import (
     log_decision, persist_annual_report, persist_monthly_report,
     persist_weekly_report,
 )
-from vi.db.schema import SCHEMA_SQL
 from vi.monitoring.annual import AnnualReviewItem, AnnualReviewReport
 from vi.monitoring.monthly import RebalanceAction, RebalanceReport
 from vi.monitoring.weekly import MonitoringFlag, MonitoringReport
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 # ---- Decision log ----

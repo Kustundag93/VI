@@ -1,19 +1,13 @@
 """Stage B composite scoring testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.layer1 import DIMENSION_WEIGHTS, compute_stage_b_scores, run_stage_b
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _seed_fund(conn, ticker, year, concept, value):

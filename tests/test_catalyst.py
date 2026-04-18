@@ -1,6 +1,8 @@
 """Catalyst schema + persistence testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
@@ -10,14 +12,6 @@ from vi.catalyst import (
     get_active_catalysts, get_catalyst, get_catalysts_for_ticker,
     save_catalyst, update_catalyst_status,
 )
-from vi.db.schema import SCHEMA_SQL
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _make(**overrides) -> Catalyst:

@@ -1,6 +1,8 @@
 """Damodaran histretSP parser + ERP macro_series persistence testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 from pathlib import Path
 
@@ -10,7 +12,6 @@ import pytest
 from vi.collectors.damodaran import (
     HISTRETSP_SERIES, parse_histretsp, upsert_historical_returns,
 )
-from vi.db.schema import SCHEMA_SQL
 
 
 # Bu dosya canlı Damodaran cache'ini gerektirir. Cache yoksa test skip.
@@ -21,13 +22,6 @@ pytestmark = pytest.mark.skipif(
     not _HISTRETSP_PATH.exists(),
     reason="data/cache/damodaran/histretSP.xls yok — damodaran refresh önce çalıştırılmalı",
 )
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 # ---- Parser --------------------------------------------------------------

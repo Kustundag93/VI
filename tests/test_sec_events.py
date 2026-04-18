@@ -1,6 +1,8 @@
 """SEC 8-K / NT event collector testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 from vi.collectors.rate_limit import RateLimiter
@@ -8,7 +10,6 @@ from vi.collectors.sec_events import (
     CRITICAL_8K_ITEMS, CRITICAL_FORMS, SUBMISSIONS_URL,
     collect_events, extract_events, latest_event_date, upsert_events,
 )
-from vi.db.schema import SCHEMA_SQL
 
 
 def _no_wait() -> RateLimiter:
@@ -30,13 +31,6 @@ def _submissions(forms, dates, items, accns, cik="0000320193"):
             "files": [],
         },
     }
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def test_extract_filters_only_critical_items():

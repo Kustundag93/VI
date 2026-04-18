@@ -1,13 +1,14 @@
 """FRED collector testleri — gerçek HTTP yok."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 from vi.collectors.fred import (
     FredObservation, SERIES, fetch_series, latest_observation_date,
     refresh_series, upsert_observations,
 )
-from vi.db.schema import SCHEMA_SQL
 
 
 class _StubResponse:
@@ -31,13 +32,6 @@ class _StubSession:
     def get(self, url: str, params=None, timeout=None):
         self.requested_params.append(params or {})
         return _StubResponse(200, self._payload)
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def test_spec_series_are_defined():

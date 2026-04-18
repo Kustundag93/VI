@@ -1,6 +1,8 @@
 """SEC EDGAR collector testleri — gerçek ağ çağrısı yok; requests mock'lanır."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
@@ -10,7 +12,6 @@ from vi.collectors.sec_edgar import (
     CompanyRef, COMPANYFACTS_URL, collect_company, extract_fundamentals,
     fetch_companyfacts, upsert_fundamentals,
 )
-from vi.db.schema import SCHEMA_SQL
 
 
 class _StubResponse:
@@ -109,13 +110,6 @@ def test_extract_fundamentals_skips_missing_years():
     years = {r["fiscal_year"] for r in rows}
     assert 2023 in years
     assert 2020 not in years   # facts'te yok
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def test_upsert_writes_rows():

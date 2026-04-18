@@ -1,6 +1,8 @@
 """Point-in-time data access testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
@@ -11,14 +13,6 @@ from vi.backtest import (
     visible_latest_price, visible_metric, visible_metric_series,
     visible_sec_events_since,
 )
-from vi.db.schema import SCHEMA_SQL
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _seed_fund(conn, ticker, year, concept, value, *, period_end=None):

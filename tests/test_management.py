@@ -1,12 +1,13 @@
 """Management quality testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 from datetime import datetime, timezone
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.management import (
     CapitalAllocationScore, EarningsQualityScore, ManagementAssessment,
     RedFlagCluster, count_red_flags, derive_management_tier,
@@ -17,13 +18,6 @@ from vi.management import (
 
 
 NOW = datetime(2026, 4, 17, tzinfo=timezone.utc)
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _cap(value: int = 4) -> CapitalAllocationScore:

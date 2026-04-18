@@ -1,11 +1,12 @@
 """Positions + portfolio state testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.portfolio import (
     DEFAULT_STARTING_CAPITAL, MAG7_TICKERS, SELL_REASONS,
     close_position, get_open_positions, get_portfolio_state,
@@ -13,13 +14,6 @@ from vi.portfolio import (
     open_position, set_starting_capital,
 )
 from vi.thesis import PremortemScenario, Thesis, save_thesis
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _make_thesis(conn, ticker="XYZ", conviction=4, risk=3, status="complete"):

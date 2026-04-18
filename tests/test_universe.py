@@ -1,20 +1,14 @@
 """Universe (S&P 500) collector testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 from datetime import date
 
 import pandas as pd
 
 from vi.collectors.universe import upsert_universe
-from vi.db.schema import SCHEMA_SQL
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _sample_df(rows):

@@ -1,6 +1,8 @@
 """CAPE collector (multpl.com scraper) testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
@@ -9,14 +11,6 @@ from vi.collectors.cape import (
     CAPE_SERIES_ID, CapeObservation, _parse_date, _parse_value,
     latest_cape_date, parse_cape_html, refresh_cape, upsert_cape,
 )
-from vi.db.schema import SCHEMA_SQL
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 # ---- Low-level parsers ---------------------------------------------------

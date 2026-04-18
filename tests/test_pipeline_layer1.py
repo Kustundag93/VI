@@ -1,20 +1,14 @@
 """Layer 1 pipeline testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.pipeline import RANKING_METHODS, run_layer1_pipeline
 from vi.pipeline.layer1 import build_candidate_snapshot
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _seed_company(conn, ticker, sector="Information Technology",

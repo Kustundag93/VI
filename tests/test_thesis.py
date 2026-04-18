@@ -1,23 +1,17 @@
 """Thesis schema + persistence testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.thesis import (
     STATUSES, PremortemScenario, Thesis,
     get_active_theses, get_theses_for_ticker, get_thesis,
     save_thesis, update_thesis_status,
 )
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _premortem(n: int = 3) -> list[PremortemScenario]:

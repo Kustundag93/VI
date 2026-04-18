@@ -1,6 +1,8 @@
 """yfinance price collector testleri — gerçek ağ çağrısı yok; fetcher inject edilir."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
@@ -12,7 +14,6 @@ from vi.collectors.yfinance_prices import (
     _as_float, _as_int, _df_to_rows, _start_date_for,
     collect_all, collect_ticker, latest_trade_date, upsert_prices,
 )
-from vi.db.schema import SCHEMA_SQL
 
 
 def _no_wait() -> RateLimiter:
@@ -31,13 +32,6 @@ def _sample_df(rows):
     }
     idx = pd.DatetimeIndex([r[0] for r in rows])
     return pd.DataFrame(data, index=idx)
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def test_as_float_handles_nan_none_and_numeric():

@@ -1,21 +1,15 @@
 """Liquidation floor testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.valuation.liquidation import (
     GRAHAM_BARGAIN_FRACTION, compute_liquidation_floor,
 )
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _seed(conn, ticker, year, **concepts):
