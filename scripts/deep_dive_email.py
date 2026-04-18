@@ -976,25 +976,31 @@ def main() -> int:
     claude_bin = _find_claude()
     log.info("Claude CLI: %s", claude_bin)
 
-    # Candidate listesini al
-    conn = connect()
-    try:
-        log.info("Layer 1 pipeline...")
-        report = run_layer1_pipeline(
-            conn, top_n=0, ranking_method="triangle_median",
-            include_stage_b=True, include_stage_c=True,
-        )
-    finally:
-        conn.close()
+    # Candidate listesini al — cache'ten oku, yoksa Layer 1 pipeline çalıştır
+    from vi.pipeline.layer1_cache import load_cache
+    cached = load_cache(DATA_DIR)
+    if cached is not None:
+        log.info("Layer 1 cache kullanılıyor (%d candidate)", len(cached))
+        all_candidates = cached
+    else:
+        conn = connect()
+        try:
+            log.info("Layer 1 pipeline (cache yok/stale)...")
+            report = run_layer1_pipeline(
+                conn, top_n=0, ranking_method="triangle_median",
+                include_stage_b=True, include_stage_c=True,
+            )
+            all_candidates = list(report.candidates)
+        finally:
+            conn.close()
 
     # Quality gate
-    all_candidates = report.candidates
     if args.tickers:
         want = {t.upper() for t in args.tickers}
         all_candidates = [c for c in all_candidates if c.ticker in want]
     else:
         passers = []
-        for c in report.candidates:
+        for c in all_candidates:
             ok, reason = _passes_quality_gate(c)
             if ok:
                 passers.append(c)

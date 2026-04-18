@@ -1094,26 +1094,8 @@ def main() -> int:
 
     # Cache Layer 1 candidates for reuse (deep_dive_email, portfolio_manager)
     try:
-        import json
-        cache_dir = DATA_DIR / "cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_file = cache_dir / "layer1_latest.json"
-        # Simple serialization: candidates' core fields
-        candidates_data = [
-            {
-                "ticker": c.ticker,
-                "stage_c_passed": c.stage_c_passed,
-                "piotroski_fscore": c.piotroski_fscore,
-                "mos_vs_triangle_median": c.mos_vs_triangle_median,
-                "red_flag_count": c.red_flag_count,
-            }
-            for c in report.candidates
-        ]
-        cache_file.write_text(
-            json.dumps({"timestamp": now.isoformat(), "candidates": candidates_data}),
-            encoding="utf-8"
-        )
-        log.info(f"Layer 1 cache: {cache_file} ({len(candidates_data)} candidates)")
+        from vi.pipeline.layer1_cache import dump_cache
+        dump_cache(list(report.candidates), DATA_DIR, as_of=now)
     except Exception as e:
         log.warning(f"Cache dump failed (non-critical): {e}")
 
