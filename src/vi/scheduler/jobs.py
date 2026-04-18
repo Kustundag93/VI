@@ -70,55 +70,55 @@ def _refresh_universe(conn: sqlite3.Connection) -> int:
     return state.records_updated
 
 
-def _refresh_companyfacts(conn: sqlite3.Connection) -> int:
-    with refresh_session(conn, "companyfacts") as state:
+def _refresh_sec_per_ticker(
+    conn: sqlite3.Connection,
+    name: str,
+    session_factory,
+    collect,
+    *,
+    skip_msg: str,
+) -> int:
+    """Her aktif ticker için SEC collector çağıran ortak iskelet."""
+    with refresh_session(conn, name) as state:
         targets = _active_companies(conn)
         if not targets:
-            log.warning("companyfacts: aktif ticker yok, atlandı")
+            log.warning("%s: aktif ticker yok, atlandı", name)
             return 0
-        session = sec_edgar.make_sec_session()
+        session = session_factory()
         total = 0
         try:
             for ticker, cik in targets:
                 try:
-                    n = sec_edgar.collect_company(
-                        sec_edgar.CompanyRef(ticker, cik), conn, session=session,
-                    )
+                    total += collect(ticker, cik, conn, session)
                     conn.commit()
-                    total += n
                 except FileNotFoundError:
-                    log.warning("%s (CIK %d): SEC'te yok", ticker, cik)
+                    log.warning("%s (CIK %d): %s", ticker, cik, skip_msg)
                 except Exception:
-                    log.exception("%s companyfacts başarısız", ticker)
+                    log.exception("%s %s başarısız", ticker, name)
         finally:
             session.close()
         state.records_updated = total
     return total
+
+
+def _refresh_companyfacts(conn: sqlite3.Connection) -> int:
+    return _refresh_sec_per_ticker(
+        conn, "companyfacts", sec_edgar.make_sec_session,
+        lambda t, cik, c, s: sec_edgar.collect_company(
+            sec_edgar.CompanyRef(t, cik), c, session=s,
+        ),
+        skip_msg="SEC'te yok",
+    )
 
 
 def _refresh_sec_events(conn: sqlite3.Connection) -> int:
-    with refresh_session(conn, "sec_events") as state:
-        targets = _active_companies(conn)
-        if not targets:
-            return 0
-        session = sec_events.make_sec_session()
-        total = 0
-        try:
-            for ticker, cik in targets:
-                try:
-                    n = sec_events.collect_events(
-                        ticker, cik, conn, session=session, incremental=True,
-                    )
-                    conn.commit()
-                    total += n
-                except FileNotFoundError:
-                    log.warning("%s (CIK %d): submissions yok", ticker, cik)
-                except Exception:
-                    log.exception("%s events başarısız", ticker)
-        finally:
-            session.close()
-        state.records_updated = total
-    return total
+    return _refresh_sec_per_ticker(
+        conn, "sec_events", sec_events.make_sec_session,
+        lambda t, cik, c, s: sec_events.collect_events(
+            t, cik, c, session=s, incremental=True,
+        ),
+        skip_msg="submissions yok",
+    )
 
 
 def _refresh_damodaran(conn: sqlite3.Connection) -> int:
