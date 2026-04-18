@@ -1,12 +1,13 @@
 """Weekly monitoring scanner testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import sqlite3
 from datetime import datetime, timezone
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.monitoring import (
     FAIR_VALUE_TRIM_THRESHOLD, FLAG_TYPES,
     run_weekly_monitoring,
@@ -16,13 +17,6 @@ from vi.thesis import PremortemScenario, Thesis, save_thesis
 
 
 NOW = datetime(2026, 4, 17, tzinfo=timezone.utc)
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _make_thesis(
@@ -161,10 +155,12 @@ def test_toxic_red_flag_raises_critical():
 def test_concerning_red_flag_raises_warn():
     conn = _temp_db()
     _open(conn, ticker="Y")
-    _seed_event(conn, "Y", "2025-06-01", "4.02")
-    _seed_event(conn, "Y", "2025-08-01", "5.02")
+    # 3 flag → concerning. Tek 5.02 p95 altı kaldığı için flag etmiyor;
+    # bu yüzden üçüncü flag olarak auditor_change seçildi.
+    _seed_event(conn, "Y", "2025-06-01", "4.02")   # restatement
+    _seed_event(conn, "Y", "2025-07-01", "4.01")   # auditor change
     for y in (2021, 2022, 2023):
-        _seed_fund(conn, "Y", y, "cfo", 60.0)
+        _seed_fund(conn, "Y", y, "cfo", 60.0)        # cfo_ni 0.6 < 0.85
         _seed_fund(conn, "Y", y, "net_income", 100.0)
     conn.commit()
 

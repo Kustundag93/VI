@@ -1,13 +1,14 @@
 """Stage C deep anti-trap check testleri."""
 from __future__ import annotations
 
+from _helpers import make_temp_db as _temp_db
+
 import json
 import sqlite3
 from datetime import datetime, timezone
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
 from vi.layer1 import (
     BENEISH_PASS_THRESHOLD, MGMT_QUICK_PASS_RATIO, RED_FLAG_MAX_ALLOWED,
     evaluate_stage_c, run_stage_c,
@@ -15,13 +16,6 @@ from vi.layer1 import (
 
 
 NOW = datetime(2026, 4, 17, tzinfo=timezone.utc)
-
-
-def _temp_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
-    return conn
 
 
 def _seed_fund(conn, ticker, year, concept, value):
@@ -128,8 +122,10 @@ def test_red_flags_under_threshold_passes():
     conn = _temp_db()
     _seed_clean_company(conn, "CL")
     # 2 flag (concerning severity threshold >= 3, clean < 3)
+    # Not: tek 8-K 5.02 normal rotasyon sayılır (p95 üstü flag); bu yüzden
+    # iki event olarak restatement + auditor_change seçildi.
     _seed_event(conn, "CL", "2025-06-01", "4.02")   # restatement
-    _seed_event(conn, "CL", "2025-07-01", "5.02")   # exec dep
+    _seed_event(conn, "CL", "2025-07-01", "4.01")   # auditor change
     conn.commit()
     r = evaluate_stage_c(conn, "CL", now=NOW)
     assert r.red_flag_count == 2
@@ -139,9 +135,12 @@ def test_red_flags_under_threshold_passes():
 def test_red_flags_over_threshold_fails():
     conn = _temp_db()
     _seed_clean_company(conn, "F")
-    _seed_event(conn, "F", "2025-06-01", "4.02")
-    _seed_event(conn, "F", "2025-07-01", "4.01")
-    _seed_event(conn, "F", "2025-08-01", "5.02")
+    _seed_event(conn, "F", "2025-06-01", "4.02")   # restatement
+    _seed_event(conn, "F", "2025-07-01", "4.01")   # auditor change
+    # 3. flag: CFO/NI < 0.85 — _seed_clean_company default 1.2, 60'a düşür.
+    conn.execute(
+        "UPDATE fundamentals SET value = 60 WHERE ticker='F' AND concept='cfo'"
+    )
     conn.commit()
     r = evaluate_stage_c(conn, "F", now=NOW)
     assert r.red_flag_count >= 3
