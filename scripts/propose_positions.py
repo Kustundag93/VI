@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -34,21 +35,26 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from vi.config import DATA_DIR                                    # noqa: E402
+from vi.config.thresholds import DEFAULT_DECISION                  # noqa: E402
 from vi.db.connection import connect                              # noqa: E402
 from vi.pipeline import run_layer1_pipeline                        # noqa: E402
+from vi.pm.actions import (                                        # noqa: E402
+    load_pending_pm_decisions,
+    mark_pm_decision_processed,
+)
 from vi.portfolio import get_portfolio_state                       # noqa: E402
 
 log = logging.getLogger(__name__)
 
 
 # =============================================================================
-# Quality gate (deep_dive_email ile aynı)
+# Quality gate (deep_dive_email ile aynı) — config.thresholds.DEFAULT_DECISION
 # =============================================================================
-_MIN_MOS: float = 0.15
-_MAX_MOS: float = 0.60
-_MIN_PIOTROSKI: int = 7
+_MIN_MOS: float = DEFAULT_DECISION.min_mos
+_MAX_MOS: float = DEFAULT_DECISION.max_mos
+_MIN_PIOTROSKI: int = DEFAULT_DECISION.proposal_min_piotroski
 _MAX_RED_FLAG: int = 0
-_MIN_CONVICTION_FOR_AUTO_PROPOSE: int = 4   # Spec: <2 hiç açılmaz; 3 düşük
+_MIN_CONVICTION_FOR_AUTO_PROPOSE: int = DEFAULT_DECISION.min_conviction
 
 
 def _passes_quality_gate(c) -> bool:
@@ -185,6 +191,33 @@ def _strip_code_fence(text: str) -> str:
         if t.endswith("```"):
             t = t[:-3]
     return t.strip()
+
+
+def _normalize_kelly_pct(raw, ticker: str = "") -> float:
+    """Claude bazen `kelly_pct`'i ondalık (0.09) yerine yüzde (9.0) olarak döner.
+
+    Spec: tek pozisyon Kelly tavanı %15 → 0.15. 0.20'nin üzerindeki değerler
+    yüzde formatında gelmiş kabul edilip 100'e bölünür. Negatif veya parse-edilemez
+    değerler 0.0 → caller karar mantığında bunu PAS'a çevirir.
+    """
+    if raw is None:
+        return 0.0
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        log.warning("Kelly parse edilemedi: %s raw=%r → 0.0", ticker, raw)
+        return 0.0
+    if v < 0:
+        log.warning("Kelly negatif: %s %.4f → 0.0", ticker, v)
+        return 0.0
+    if v > 0.20:
+        normalized = v / 100.0
+        log.warning(
+            "Kelly normalize: %s %.2f → %.4f (yüzde formatından ondalığa)",
+            ticker, v, normalized,
+        )
+        return normalized
+    return v
 
 
 def _run_claude_json(prompt: str, *, binary: str, timeout: int = 240) -> Optional[dict]:
@@ -1070,6 +1103,14 @@ def main() -> int:
     p.add_argument("--no-email", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="DB'ye yazma, print")
     p.add_argument("--timeout", type=int, default=240)
+    p.add_argument(
+        "--from-pm-decisions", action="store_true",
+        help=(
+            "Layer 1 quality-gate yerine pending_pm_decisions tablosundaki "
+            "PM-onaylı new_open aksiyonlarını al. Her ticker için PM rationale "
+            "+ target_pct Claude prompt'una girer, sonrasında processed işaretlenir."
+        ),
+    )
     args = p.parse_args()
 
     binary = _find_claude()
@@ -1079,6 +1120,26 @@ def main() -> int:
     # Portfolio değeri (Kelly için)
     state = get_portfolio_state(conn)
     portfolio_value = state.total_value
+    open_tickers = {p.ticker for p in state.open_positions}
+
+    # PM decisions map (ticker → decision dict); --from-pm-decisions modunda dolar
+    pm_decisions: dict[str, dict] = {}
+    pm_run_id: Optional[str] = None
+
+    if args.from_pm_decisions:
+        pending = load_pending_pm_decisions(
+            conn, action_filter=("new_open",),
+        )
+        if not pending:
+            log.info("pending_pm_decisions'ta new_open yok — çıkış.")
+            conn.close()
+            return 0
+        pm_run_id = pending[0]["pm_run_id"]
+        pm_decisions = {r["ticker"]: r for r in pending}
+        log.info(
+            "PM moduna alındı: run=%s, %d new_open ticker",
+            pm_run_id, len(pm_decisions),
+        )
 
     try:
         log.info("Layer 1 pipeline...")
@@ -1091,11 +1152,29 @@ def main() -> int:
 
     # Filter
     candidates = report.candidates
-    if args.tickers:
+    if args.from_pm_decisions:
+        # PM-approved ticker listesi ile kesiş
+        want = set(pm_decisions.keys())
+        candidates = [c for c in candidates if c.ticker in want]
+        missing = want - {c.ticker for c in candidates}
+        if missing:
+            log.warning(
+                "PM önerdi ama Layer 1'de bulunamadı: %s — skipping",
+                sorted(missing),
+            )
+    elif args.tickers:
         want = {t.upper() for t in args.tickers}
         candidates = [c for c in candidates if c.ticker in want]
     else:
         candidates = [c for c in candidates if _passes_quality_gate(c)]
+        # Zaten açık pozisyonları filtrele (duplicate öneri önleme)
+        before = len(candidates)
+        candidates = [c for c in candidates if c.ticker not in open_tickers]
+        if before != len(candidates):
+            log.info(
+                "Açık pozisyonlar filtrelendi: %d → %d",
+                before, len(candidates),
+            )
     if len(candidates) > args.max:
         candidates = candidates[: args.max]
 
@@ -1103,13 +1182,38 @@ def main() -> int:
     ac_count = 0
     pas_count = 0
 
-    for i, c in enumerate(candidates, 1):
-        log.info("[%d/%d] %s — Claude otonom karar...", i, len(candidates), c.ticker)
+    # Claude çağrıları paralel — her aday bağımsız subprocess.
+    # Max plan: 32 muhafazakar RAM tavanı (~3 GB); pratikte aday_sayısı kadar.
+    max_workers = min(len(candidates), 32) if candidates else 1
+
+    def _claude_for(c):
         prompt = _build_prompt(c, portfolio_value=portfolio_value)
-        result = _run_claude_json(prompt, binary=binary, timeout=args.timeout)
+        if args.from_pm_decisions and c.ticker in pm_decisions:
+            pm = pm_decisions[c.ticker]
+            pm_target = pm.get("target_pct") or 0.0
+            pm_rationale = pm.get("rationale") or ""
+            prompt += (
+                "\n\n# PM Subagent (upstream) kararı\n"
+                f"- PM bu ticker için 'new_open' önerdi, target_pct={pm_target:.4f}\n"
+                f"- PM rationale: {pm_rationale}\n"
+                "- Sen tam thesis + catalyst + moat + invalidation + pre_mortem üret.\n"
+                f"- Kelly önerin PM target'ına yakın olmalı (aşağı sapabilir): {pm_target:.4f}\n"
+            )
+        return _run_claude_json(prompt, binary=binary, timeout=args.timeout)
+
+    log.info("Claude paralel çağrı: %d worker", max_workers)
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        results_list = list(ex.map(_claude_for, candidates))
+
+    # Side effect'ler (DB save + email) main thread'de sırayla — yarış koşulu yok
+    for i, (c, result) in enumerate(zip(candidates, results_list), 1):
+        log.info("[%d/%d] %s — Claude cevap işleniyor...", i, len(candidates), c.ticker)
         if result is None:
             log.warning("  %s: Claude cevap üretemedi, skip", c.ticker)
             continue
+
+        # Kelly güvenlik normalizasyonu — yüzde/ondalık karışıklığı düzelt
+        result["kelly_pct"] = _normalize_kelly_pct(result.get("kelly_pct"), c.ticker)
 
         # Karar
         karar = result.get("karar", "PAS")
@@ -1125,6 +1229,12 @@ def main() -> int:
                 continue
             approval_id = _save_proposal(conn, result)
             log.info("  %s AC — approval_id=%d", c.ticker, approval_id)
+
+            # PM moduysa decision'ı processed işaretle
+            if args.from_pm_decisions and pm_run_id:
+                mark_pm_decision_processed(
+                    conn, pm_run_id=pm_run_id, ticker=c.ticker,
+                )
 
             if not args.no_email:
                 try:

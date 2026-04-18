@@ -26,6 +26,7 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from vi.config import DATA_DIR                              # noqa: E402
+from vi.config.thresholds import DEFAULT_DECISION            # noqa: E402
 from vi.db.connection import connect                        # noqa: E402
 from vi.monitoring.weekly import run_weekly_monitoring       # noqa: E402
 from vi.pipeline import run_layer1_pipeline                  # noqa: E402
@@ -493,7 +494,8 @@ def _categorize_candidate(c) -> str:
 
     # Strong: sweet spot
     if (
-        mos is not None and 0.10 <= mos <= 0.45
+        mos is not None
+        and DEFAULT_DECISION.weekly_report_min_mos <= mos <= DEFAULT_DECISION.weekly_report_max_mos
         and pi is not None and pi >= 7
         and (rf is None or rf == 0)
     ):
@@ -972,7 +974,7 @@ def _render_methodology() -> str:
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     p = argparse.ArgumentParser()
-    p.add_argument("--top", type=int, default=30, help="Top N (default 30)")
+    p.add_argument("--top", type=int, default=0, help="Top N (default 0 = limitsiz, tüm Stage C pass)")
     p.add_argument("--rank", default="triangle_median",
                    choices=["triangle_median", "dcf", "relative_preferred", "stage_b_composite"])
     p.add_argument("--out", type=Path, default=None)
@@ -995,6 +997,7 @@ def main() -> int:
         report = run_layer1_pipeline(
             conn, top_n=args.top, ranking_method=args.rank,
             include_stage_b=True, include_stage_c=True,
+            stage_b_top_n=0,
         )
         log.info("Weekly monitoring çalışıyor...")
         mon_report = run_weekly_monitoring(conn)
@@ -1088,6 +1091,31 @@ def main() -> int:
             log.info("Email gönderildi: %s", subject)
         except Exception as e:      # noqa: BLE001
             log.warning("Email gönderimi başarısız: %s", e)
+
+    # Cache Layer 1 candidates for reuse (deep_dive_email, portfolio_manager)
+    try:
+        import json
+        cache_dir = DATA_DIR / "cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_file = cache_dir / "layer1_latest.json"
+        # Simple serialization: candidates' core fields
+        candidates_data = [
+            {
+                "ticker": c.ticker,
+                "stage_c_passed": c.stage_c_passed,
+                "piotroski_fscore": c.piotroski_fscore,
+                "mos_vs_triangle_median": c.mos_vs_triangle_median,
+                "red_flag_count": c.red_flag_count,
+            }
+            for c in report.candidates
+        ]
+        cache_file.write_text(
+            json.dumps({"timestamp": now.isoformat(), "candidates": candidates_data}),
+            encoding="utf-8"
+        )
+        log.info(f"Layer 1 cache: {cache_file} ({len(candidates_data)} candidates)")
+    except Exception as e:
+        log.warning(f"Cache dump failed (non-critical): {e}")
 
     if not args.no_open:
         try:
