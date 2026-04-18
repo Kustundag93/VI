@@ -427,10 +427,6 @@ _CSS = """
 # =============================================================================
 # Utility helpers
 # =============================================================================
-def _fmt_pct(v: float | None, signed: bool = True) -> str:
-    return fmt_pct(v, signed=signed)
-
-
 def _mos_signal(mos: float | None) -> str:
     """Metric-val class: pos / warn / neg / '' (neutral)."""
     if mos is None:
@@ -777,7 +773,7 @@ def _render_candidate_card(c, name_map: dict[str, str]) -> str:
     """Strong bucket aday kartı — detaylı metrikler + CLI action."""
     name = name_map.get(c.ticker, "")
     mos = c.mos_vs_triangle_median
-    mos_str = _fmt_pct(mos, signed=False) if mos is not None else "—"
+    mos_str = fmt_pct(mos, signed=False) if mos is not None else "—"
     pi = c.piotroski_fscore
     rf = c.red_flag_count
 
@@ -841,7 +837,7 @@ def _render_strong_section(report, name_map: dict[str, str]) -> str:
 def _render_watchlist_row(c, name_map: dict[str, str]) -> str:
     name = name_map.get(c.ticker, "")
     mos = c.mos_vs_triangle_median
-    mos_str = _fmt_pct(mos) if mos is not None else "—"
+    mos_str = fmt_pct(mos) if mos is not None else "—"
     pi = c.piotroski_fscore if c.piotroski_fscore is not None else "—"
     rf = c.red_flag_count if c.red_flag_count is not None else "—"
     return f"""

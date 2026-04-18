@@ -23,9 +23,7 @@ from __future__ import annotations
 import argparse
 import html
 import logging
-import os
 import re
-import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -36,9 +34,12 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
+from vi.claude_cli import find_claude_binary, run_claude_cli  # noqa: E402
 from vi.config import DATA_DIR                              # noqa: E402
 from vi.config.thresholds import DEFAULT_DECISION            # noqa: E402
 from vi.db.connection import connect                        # noqa: E402
+from vi.format import fmt_money, fmt_num, fmt_pct            # noqa: E402
+from vi.notifications.email_fragments import render_agent_warning  # noqa: E402
 from vi.pipeline import run_layer1_pipeline                  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -73,35 +74,16 @@ def _passes_quality_gate(c) -> tuple[bool, str]:
 # =============================================================================
 # Claude headless caller
 # =============================================================================
-def _find_claude() -> str:
-    """Claude CLI binary yolunu bul."""
-    p = shutil.which("claude")
-    if p:
-        return p
-    cand = Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd"
-    if cand.exists():
-        return str(cand)
-    cand = Path(os.path.expanduser("~")) / "AppData" / "Roaming" / "npm" / "claude.cmd"
-    if cand.exists():
-        return str(cand)
-    raise RuntimeError(
-        "Claude CLI bulunamadı. npm install -g @anthropic-ai/claude-code yapıldı mı?"
-    )
-
-
 def _fmt_money(v):
-    return f"${v:.2f}" if v is not None else "n/a"
+    return fmt_money(v, commas=False, na="n/a")
 
 
 def _fmt_pct(v, digits: int = 1, signed: bool = True):
-    if v is None:
-        return "n/a"
-    fmt = f"+.{digits}f" if signed else f".{digits}f"
-    return f"{v*100:{fmt}}%"
+    return fmt_pct(v, decimals=digits, signed=signed, na="n/a")
 
 
 def _fmt_float(v, digits: int = 3):
-    return f"{v:.{digits}f}" if v is not None else "n/a"
+    return fmt_num(v, decimals=digits, na="n/a")
 
 
 def _build_prompt(candidate) -> str:
@@ -180,23 +162,13 @@ _SYSTEM_PROMPT = (
 
 
 def _run_claude(prompt: str, *, binary: str, timeout: int = 180) -> str:
-    """Claude headless çalıştır, stdout döndür."""
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        result = subprocess.run(
-            [
-                binary, "-p",
-                "--output-format", "text",
-                "--append-system-prompt", _SYSTEM_PROMPT,
-            ],
-            input=prompt,
-            capture_output=True, text=True, encoding="utf-8",
-            timeout=timeout, errors="replace",
-            cwd=tmp,
-        )
-    if result.returncode != 0:
-        return f"[HATA] Claude exit={result.returncode}\n{result.stderr[:500]}"
-    return result.stdout.strip()
+    """Claude headless çalıştır, stdout döndür. Hata durumunda [HATA] prefix'li string."""
+    rc, stdout, stderr = run_claude_cli(
+        prompt, system_prompt=_SYSTEM_PROMPT, binary=binary, timeout=timeout,
+    )
+    if rc != 0:
+        return f"[HATA] Claude exit={rc}\n{stderr[:500]}"
+    return stdout.strip()
 
 
 # =============================================================================
@@ -794,20 +766,6 @@ def _render_header(now: datetime, n_analyses: int) -> str:
     </div>"""
 
 
-def _render_agent_warning() -> str:
-    return """
-    <div class="agent-warn">
-      <div class="head">⚠️ Agent önerisi — nihai karar değil</div>
-      <p class="body">
-        Aşağıdaki thesis, moat, pre-mortem ve Kelly değerlendirmeleri
-        <b>Claude'un otomatik ön önerileridir</b> — başlangıç noktası. Kendi
-        değerlendirmeni yapmadan pozisyon açma. Thesis'i finalize etmek için
-        <b>manuel Claude Code oturumu</b> gerekir (bkz. USAGE.md Bölüm 3).
-        Son karar senin.
-      </p>
-    </div>"""
-
-
 def _render_banner(n_total: int, n_devam: int, n_pas: int, n_unknown: int) -> str:
     """Özet banner — KPI strip + 1 cümle verdict."""
     parts: list[str] = []
@@ -973,7 +931,7 @@ def main() -> int:
     p.add_argument("--timeout", type=int, default=120, help="Her Claude çağrısı için saniye (default 120)")
     args = p.parse_args()
 
-    claude_bin = _find_claude()
+    claude_bin = find_claude_binary()
     log.info("Claude CLI: %s", claude_bin)
 
     # Candidate listesini al — cache'ten oku, yoksa Layer 1 pipeline çalıştır
@@ -1072,7 +1030,7 @@ def main() -> int:
     # HTML derle
     now = datetime.now(timezone.utc)
     header_html = _render_header(now, n_total)
-    warning_html = _render_agent_warning()
+    warning_html = render_agent_warning("analysis")
 
     if not analyses:
         body_html = """

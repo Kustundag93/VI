@@ -110,28 +110,28 @@ def _check_invalidation_reminder(
     )
 
 
+_RED_FLAG_SEVERITY_MAP: dict[str, tuple[str, str]] = {
+    "toxic": ("critical", "spec: universe'ten çıkar"),
+    "concerning": ("warn", "pozisyon açılmaz seviye"),
+}
+
+
 def _check_red_flag_cluster(
     conn: sqlite3.Connection, position_id: int, ticker: str,
     *, now: Optional[datetime] = None,
 ) -> Optional[MonitoringFlag]:
     r = count_red_flags(conn, ticker, now=now)
-    if r["severity"] == "toxic":
-        return MonitoringFlag(
-            position_id=position_id, ticker=ticker,
-            flag_type="red_flag_cluster",
-            severity="critical",
-            message=f"Red flag count {r['count']} (toxic) — spec: universe'ten çıkar",
-            details={"flags": r["flags"], "count": r["count"]},
-        )
-    if r["severity"] == "concerning":
-        return MonitoringFlag(
-            position_id=position_id, ticker=ticker,
-            flag_type="red_flag_cluster",
-            severity="warn",
-            message=f"Red flag count {r['count']} (concerning) — pozisyon açılmaz seviye",
-            details={"flags": r["flags"], "count": r["count"]},
-        )
-    return None
+    mapped = _RED_FLAG_SEVERITY_MAP.get(r["severity"])
+    if mapped is None:
+        return None
+    severity, suffix = mapped
+    return MonitoringFlag(
+        position_id=position_id, ticker=ticker,
+        flag_type="red_flag_cluster",
+        severity=severity,
+        message=f"Red flag count {r['count']} ({r['severity']}) — {suffix}",
+        details={"flags": r["flags"], "count": r["count"]},
+    )
 
 
 def _check_discontinuity(

@@ -25,12 +25,14 @@ from typing import Iterable, Optional
 import requests
 
 from vi.collectors.rate_limit import RateLimiter
-from vi.config import require_sec_user_agent
+from vi.collectors.sec_shared import SEC_RATE_LIMITER, make_sec_session
+from vi.data_quality import collector_run
 
 log = logging.getLogger(__name__)
 
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
-_DEFAULT_RATE_LIMITER = RateLimiter(calls_per_second=2.0)
+# sec_edgar ile aynı paylaşılan limiter — paralel akış güvenli.
+_DEFAULT_RATE_LIMITER = SEC_RATE_LIMITER
 
 CRITICAL_8K_ITEMS: frozenset[str] = frozenset({"4.01", "4.02", "5.02"})
 CRITICAL_FORMS: frozenset[str] = frozenset({"NT 10-K", "NT 10-Q"})
@@ -44,16 +46,6 @@ class SecEvent:
     form: str
     items: str
     accession_number: str
-
-
-def make_sec_session(user_agent: Optional[str] = None) -> requests.Session:
-    s = requests.Session()
-    s.headers.update({
-        "User-Agent": user_agent or require_sec_user_agent(),
-        "Accept-Encoding": "gzip, deflate",
-        "Accept": "application/json",
-    })
-    return s
 
 
 def fetch_submissions(
@@ -160,12 +152,21 @@ def collect_events(
     owns = session is None
     if owns:
         session = make_sec_session()
-    try:
-        subs = fetch_submissions(cik, session, rate_limiter=rate_limiter)
-    finally:
-        if owns:
-            session.close()
 
-    since = latest_event_date(conn, ticker) if incremental else None
-    events = extract_events(subs, ticker, since_date=since)
-    return upsert_events(conn, events)
+    with collector_run(
+        conn, "sec_events", ticker=ticker, cik=cik, incremental=incremental,
+    ) as h:
+        try:
+            subs = fetch_submissions(cik, session, rate_limiter=rate_limiter)
+        except FileNotFoundError:
+            h.mark_skipped("submissions_404")
+            return 0
+        finally:
+            if owns:
+                session.close()
+
+        since = latest_event_date(conn, ticker) if incremental else None
+        events = extract_events(subs, ticker, since_date=since)
+        written = upsert_events(conn, events)
+        h.set_records(written)
+        return written

@@ -33,6 +33,7 @@ from vi.api.prices import get_latest_price                              # noqa: 
 from vi.api.sector import get_sector_wacc                               # noqa: E402
 from vi.catalyst import get_active_catalysts                            # noqa: E402
 from vi.db.connection import connect                                    # noqa: E402
+from vi.format import fmt_money, fmt_pct                                # noqa: E402
 from vi.management.evidence import (                                    # noqa: E402
     count_red_flags, get_cfo_ni_ratio_3y, get_dso_trend,
     get_incremental_roic, get_inventory_days_trend,
@@ -52,15 +53,11 @@ log = logging.getLogger(__name__)
 
 
 def _fmt_money(v):
-    if v is None:
-        return "n/a"
-    return f"${v:,.2f}" if abs(v) < 1_000 else f"${v:,.0f}"
+    return fmt_money(v, scale=True, na="n/a")
 
 
 def _fmt_pct(v, decimals=1):
-    if v is None:
-        return "n/a"
-    return f"{v*100:+.{decimals}f}%"
+    return fmt_pct(v, decimals=decimals, na="n/a")
 
 
 def _latest_stage_a(conn, ticker):
@@ -77,6 +74,45 @@ def _print_section(title):
     log.info("=" * 70)
     log.info(title)
     log.info("=" * 70)
+
+
+def _build_triangle(
+    conn, ticker: str, *, spot: float | None, moat_tier: str,
+):
+    """DCF + Relative + Liquidation → (dcf, triangle). spot=None ise MoS hesaplanmaz."""
+    base_fcf = infer_base_fcf(conn, ticker, method="avg_3y")
+    net_debt = infer_net_debt(conn, ticker)
+    shares = latest_diluted_shares(conn, ticker)
+    sector_wacc = get_sector_wacc(conn, ticker)
+    inferred_growth = infer_initial_growth(conn, ticker)
+    rf = get_risk_free_rate(conn)
+
+    dcf = None
+    if all(v is not None for v in (base_fcf, net_debt, shares)):
+        growth = inferred_growth if inferred_growth is not None else 0.05
+        terminal = min(rf, 0.025) if rf else 0.025
+        wacc = sector_wacc if sector_wacc is not None else 0.10
+        if terminal >= wacc:
+            terminal = max(0.01, wacc - 0.02)
+        try:
+            dcf = compute_dcf(DCFAssumptions(
+                base_fcf=base_fcf, initial_growth_rate=growth,
+                cap_years=MOAT_CAP_YEARS[moat_tier],
+                terminal_growth=terminal, wacc=wacc,
+                net_debt=net_debt, diluted_shares=shares,
+            ))
+        except Exception as e:
+            log.warning("  DCF error: %s", e)
+
+    rel = compute_relative_valuation(conn, ticker)
+    if not rel.methods:
+        rel = None
+    liq = compute_liquidation_floor(conn, ticker)
+
+    triangle = build_valuation_triangle(
+        ticker, spot_price=spot, dcf=dcf, relative=rel, liquidation=liq,
+    )
+    return dcf, triangle
 
 
 def analyze(conn, ticker: str, *, moat_tier: str = "medium") -> int:
@@ -129,41 +165,7 @@ def analyze(conn, ticker: str, *, moat_tier: str = "medium") -> int:
     # --- Valuation triangle ---
     _print_section("LAYER 2a VALUATION TRIANGLE")
     spot = spot_row[1] if spot_row else None
-
-    # DCF
-    base_fcf = infer_base_fcf(conn, ticker, method="avg_3y")
-    net_debt = infer_net_debt(conn, ticker)
-    shares = latest_diluted_shares(conn, ticker)
-    sector_wacc = get_sector_wacc(conn, ticker)
-    inferred_growth = infer_initial_growth(conn, ticker)
-    rf = get_risk_free_rate(conn)
-
-    dcf = None
-    if all(v is not None for v in (base_fcf, net_debt, shares)):
-        growth = inferred_growth if inferred_growth is not None else 0.05
-        terminal = min(rf, 0.025) if rf else 0.025
-        wacc = sector_wacc if sector_wacc is not None else 0.10
-        if terminal >= wacc:
-            terminal = max(0.01, wacc - 0.02)
-        try:
-            dcf = compute_dcf(DCFAssumptions(
-                base_fcf=base_fcf, initial_growth_rate=growth,
-                cap_years=MOAT_CAP_YEARS[moat_tier],
-                terminal_growth=terminal, wacc=wacc,
-                net_debt=net_debt, diluted_shares=shares,
-            ))
-        except Exception as e:
-            log.warning("  DCF error: %s", e)
-
-    rel = compute_relative_valuation(conn, ticker)
-    if not rel.methods:
-        rel = None
-
-    liq = compute_liquidation_floor(conn, ticker)
-
-    triangle = build_valuation_triangle(
-        ticker, spot_price=spot, dcf=dcf, relative=rel, liquidation=liq,
-    )
+    dcf, triangle = _build_triangle(conn, ticker, spot=spot, moat_tier=moat_tier)
 
     log.info("  %-30s %s", "DCF (moat=%s):" % moat_tier, _fmt_money(triangle.dcf_per_share))
     if dcf:
@@ -254,30 +256,31 @@ def analyze(conn, ticker: str, *, moat_tier: str = "medium") -> int:
 
     # --- Agent prompts ---
     _print_section("AGENT PROMPTS (Layer 3 karar için)")
-    log.info("  Thesis 3-bileşen:")
-    log.info("    - Piyasa bu ticker hakkında ne düşünüyor?")
-    log.info("    - Ben ne düşünüyorum (intrinsic value tahmin)?")
-    log.info("    - Farkımın nedeni ne (spesifik factor)?")
-    log.info("")
-    log.info("  DCF kalibrasyonu:")
-    log.info("    - Moat tier? (wide/medium/narrow/none)")
-    log.info("    - Initial growth base rate'de makul mi?")
-    log.info("    - Terminal growth ≤ risk-free rate?")
-    log.info("")
-    log.info("  Catalyst: 12-36 ayda değer realizasyonu sağlayacak mekanizma?")
-    log.info("  Pre-mortem: 3 senaryo −%%40+ kayıp nedenleri?")
-    log.info("  Invalidation criteria: thesis hangi şartlarda geçersiz?")
-    log.info("  Portfolio constraints: %%15 tek poz, %%30 sektör, Mag 7 ≤ 2?")
-
-    log.info("")
-    log.info("Kullanılacak API'lar (agent session'da):")
-    log.info("  save_moat_assessment(conn, MoatAssessment(...))")
-    log.info("  save_management_assessment(conn, ManagementAssessment(...))")
-    log.info("  save_catalyst(conn, Catalyst(...))")
-    log.info("  save_thesis(conn, Thesis(...))")
-    log.info("  run_decision_checklist(conn, thesis, ...)")
-
+    log.info("%s", _AGENT_PROMPTS_TEXT)
     return 0
+
+
+_AGENT_PROMPTS_TEXT = """  Thesis 3-bileşen:
+    - Piyasa bu ticker hakkında ne düşünüyor?
+    - Ben ne düşünüyorum (intrinsic value tahmin)?
+    - Farkımın nedeni ne (spesifik factor)?
+
+  DCF kalibrasyonu:
+    - Moat tier? (wide/medium/narrow/none)
+    - Initial growth base rate'de makul mi?
+    - Terminal growth ≤ risk-free rate?
+
+  Catalyst: 12-36 ayda değer realizasyonu sağlayacak mekanizma?
+  Pre-mortem: 3 senaryo −%40+ kayıp nedenleri?
+  Invalidation criteria: thesis hangi şartlarda geçersiz?
+  Portfolio constraints: %15 tek poz, %30 sektör, Mag 7 ≤ 2?
+
+Kullanılacak API'lar (agent session'da):
+  save_moat_assessment(conn, MoatAssessment(...))
+  save_management_assessment(conn, ManagementAssessment(...))
+  save_catalyst(conn, Catalyst(...))
+  save_thesis(conn, Thesis(...))
+  run_decision_checklist(conn, thesis, ...)"""
 
 
 def main() -> int:

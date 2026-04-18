@@ -20,11 +20,7 @@ import argparse
 import html
 import json
 import logging
-import os
-import shutil
-import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,9 +30,11 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
+from vi.claude_cli import find_claude_binary, run_claude_cli, strip_code_fence  # noqa: E402
 from vi.config import DATA_DIR                                    # noqa: E402
 from vi.config.thresholds import DEFAULT_DECISION                  # noqa: E402
 from vi.db.connection import connect                              # noqa: E402
+from vi.notifications.email_fragments import render_agent_warning  # noqa: E402
 from vi.pipeline import run_layer1_pipeline                        # noqa: E402
 from vi.pm.actions import (                                        # noqa: E402
     load_pending_pm_decisions,
@@ -168,31 +166,6 @@ Plain JSON. Türkçe değerler.
 """
 
 
-def _find_claude() -> str:
-    p = shutil.which("claude")
-    if p:
-        return p
-    cand = Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd"
-    if cand.exists():
-        return str(cand)
-    cand = Path(os.path.expanduser("~")) / "AppData" / "Roaming" / "npm" / "claude.cmd"
-    if cand.exists():
-        return str(cand)
-    raise RuntimeError("Claude CLI bulunamadı.")
-
-
-def _strip_code_fence(text: str) -> str:
-    """Claude bazen JSON'u ```json ... ``` içinde dönebilir."""
-    t = text.strip()
-    if t.startswith("```"):
-        first_nl = t.find("\n")
-        if first_nl > 0:
-            t = t[first_nl + 1:]
-        if t.endswith("```"):
-            t = t[:-3]
-    return t.strip()
-
-
 def _normalize_kelly_pct(raw, ticker: str = "") -> float:
     """Claude bazen `kelly_pct`'i ondalık (0.09) yerine yüzde (9.0) olarak döner.
 
@@ -221,20 +194,13 @@ def _normalize_kelly_pct(raw, ticker: str = "") -> float:
 
 
 def _run_claude_json(prompt: str, *, binary: str, timeout: int = 240) -> Optional[dict]:
-    with tempfile.TemporaryDirectory() as tmp:
-        result = subprocess.run(
-            [binary, "-p",
-             "--output-format", "text",
-             "--append-system-prompt", _SYSTEM_PROMPT],
-            input=prompt,
-            capture_output=True, text=True, encoding="utf-8",
-            timeout=timeout, errors="replace",
-            cwd=tmp,
-        )
-    if result.returncode != 0:
-        log.warning("Claude exit=%d: %s", result.returncode, result.stderr[:300])
+    rc, stdout, stderr = run_claude_cli(
+        prompt, system_prompt=_SYSTEM_PROMPT, binary=binary, timeout=timeout,
+    )
+    if rc != 0:
+        log.warning("Claude exit=%d: %s", rc, stderr[:300])
         return None
-    raw = _strip_code_fence(result.stdout)
+    raw = strip_code_fence(stdout)
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
@@ -755,19 +721,6 @@ def _render_header(ticker: str, company_name: str, now: datetime) -> str:
     </div>"""
 
 
-def _render_agent_warning() -> str:
-    return """
-    <div class="agent-warn">
-      <div class="head">⚠️ Agent önerisi — nihai karar senin</div>
-      <p class="body">
-        Aşağıdaki thesis, moat ve Kelly değerlendirmeleri <b>Claude'un otomatik
-        ön önerileridir</b>. Onayladığında IBKR <b>paper hesabına</b> order
-        gönderilir (gerçek para değil; süreç test ediliyor). Her karar
-        <b>decision_logs</b>'a düşer.
-      </p>
-    </div>"""
-
-
 def _render_ask_card(
     proposal: dict, company_name: str, portfolio_value: float,
 ) -> str:
@@ -1064,7 +1017,7 @@ def _render_proposal_email(
 
   {_render_header(ticker, company_name, now)}
 
-  {_render_agent_warning()}
+  {render_agent_warning("proposal")}
 
   {_render_ask_card(proposal, company_name, portfolio_value)}
 
@@ -1113,7 +1066,7 @@ def main() -> int:
     )
     args = p.parse_args()
 
-    binary = _find_claude()
+    binary = find_claude_binary()
     conn = connect()
     _ensure_approval_table(conn)
 

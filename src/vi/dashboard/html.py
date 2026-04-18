@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from vi.format import fmt_money, fmt_num, fmt_pct
+
 
 _CSS = """
 * { box-sizing: border-box; }
@@ -69,21 +71,15 @@ def _e(text: Any) -> str:
 
 
 def _fmt_money(v: Optional[float]) -> str:
-    if v is None:
-        return "—"
-    return f"${v:,.0f}"
+    return fmt_money(v, decimals=0)
 
 
 def _fmt_pct(v: Optional[float], decimals: int = 1) -> str:
-    if v is None:
-        return "—"
-    return f"{v * 100:+.{decimals}f}%"
+    return fmt_pct(v, decimals=decimals)
 
 
 def _fmt_num(v: Optional[float], decimals: int = 2) -> str:
-    if v is None:
-        return "—"
-    return f"{v:.{decimals}f}"
+    return fmt_num(v, decimals=decimals)
 
 
 def _pnl_class(v: Optional[float]) -> str:

@@ -35,6 +35,15 @@ def fmt_money(
     return f"${v:{sep}.{decimals}f}"
 
 
-def fmt_num(v: int | float | None, *, na: str = "—") -> str:
-    """Integer/None için string wrapper."""
-    return str(v) if v is not None else na
+def fmt_num(
+    v: int | float | None,
+    *,
+    na: str = "—",
+    decimals: int | None = None,
+) -> str:
+    """Numeric/None için string wrapper. decimals verilirse float formatlanır."""
+    if v is None:
+        return na
+    if decimals is None:
+        return str(v)
+    return f"{v:.{decimals}f}"

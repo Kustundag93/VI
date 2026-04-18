@@ -22,6 +22,7 @@ if str(_SRC) not in sys.path:
 
 from vi.config import DATA_DIR                              # noqa: E402
 from vi.db.connection import connect                        # noqa: E402
+from vi.format import fmt_pct                                # noqa: E402
 from vi.pipeline import DEFAULT_TOP_N, RANKING_METHODS, run_layer1_pipeline  # noqa: E402
 from vi.scheduler.freshness import get_data_freshness       # noqa: E402
 
@@ -30,10 +31,6 @@ log = logging.getLogger(__name__)
 
 def _fmt(v, fmt: str = "{:>8.2f}") -> str:
     return fmt.format(v) if v is not None else "  n/a   "
-
-
-def _fmt_pct(v) -> str:
-    return f"{v*100:+6.1f}%" if v is not None else "  n/a  "
 
 
 def _write_csv(path: Path, report) -> None:
@@ -145,7 +142,7 @@ def main() -> int:
             i, c.ticker, (c.sector or "")[:27],
             _fmt(c.spot_price), _fmt(c.dcf_per_share),
             _fmt(c.relative_preferred), _fmt(c.triangle_median),
-            _fmt_pct(rank_mos),
+            fmt_pct(rank_mos, width=6, na="  n/a  "),
             f"{c.piotroski_fscore}" if c.piotroski_fscore is not None else " n/a",
             f"{c.red_flag_count}" if c.red_flag_count is not None else "n/a",
         )

@@ -20,29 +20,22 @@ from typing import Iterable, Optional
 import requests
 
 from vi.collectors.rate_limit import RateLimiter
-from vi.config import require_sec_user_agent
+from vi.collectors.sec_shared import SEC_RATE_LIMITER, make_sec_session
+from vi.data_quality import collector_run
 from vi.resolver import CONCEPTS, resolve_with_source
 
 log = logging.getLogger(__name__)
 
 COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
-_DEFAULT_RATE_LIMITER = RateLimiter(calls_per_second=2.0)
+# SEC resmi limit: 10 req/s. sec_events ile aynı paylaşılan limiter (5 req/s) →
+# paralel iki collector toplamda yine 10'un altında.
+_DEFAULT_RATE_LIMITER = SEC_RATE_LIMITER
 
 
 @dataclass(frozen=True)
 class CompanyRef:
     ticker: str
     cik: int
-
-
-def make_sec_session(user_agent: Optional[str] = None) -> requests.Session:
-    s = requests.Session()
-    s.headers.update({
-        "User-Agent": user_agent or require_sec_user_agent(),
-        "Accept-Encoding": "gzip, deflate",
-        "Accept": "application/json",
-    })
-    return s
 
 
 def fetch_companyfacts(
@@ -167,22 +160,31 @@ def collect_company(
     owns_session = session is None
     if owns_session:
         session = make_sec_session()
-    try:
-        facts = fetch_companyfacts(company.cik, session, rate_limiter=rate_limiter)
-    finally:
-        if owns_session:
-            session.close()
 
-    if years is None:
-        current_year = datetime.now(timezone.utc).year
-        years = range(current_year - 10, current_year + 1)
+    with collector_run(
+        conn, "sec_edgar_companyfacts",
+        ticker=company.ticker, cik=company.cik, periods=list(periods),
+    ) as h:
+        try:
+            facts = fetch_companyfacts(company.cik, session, rate_limiter=rate_limiter)
+        except FileNotFoundError:
+            h.mark_skipped("companyfacts_404")
+            return 0
+        finally:
+            if owns_session:
+                session.close()
 
-    years_tuple = tuple(years)
-    total = 0
-    for p in periods:
-        rows = extract_fundamentals(facts, years=years_tuple, period=p)
-        total += upsert_fundamentals(conn, company.ticker, rows)
-    return total
+        if years is None:
+            current_year = datetime.now(timezone.utc).year
+            years = range(current_year - 10, current_year + 1)
+
+        years_tuple = tuple(years)
+        total = 0
+        for p in periods:
+            rows = extract_fundamentals(facts, years=years_tuple, period=p)
+            total += upsert_fundamentals(conn, company.ticker, rows)
+        h.set_records(total)
+        return total
 
 
 def save_raw_facts(dest_path, company_facts: dict) -> None:
