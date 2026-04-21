@@ -22,13 +22,13 @@ from datetime import datetime, timezone
 from statistics import median
 from typing import Optional
 
-from vi.api.metrics import get_metric, get_metric_series
-from vi.api.prices import get_latest_price
-from vi.api.sector import get_sector_wacc
+from vi.api import get_metric, get_metric_series
+from vi.api import get_latest_price
+from vi.api import get_sector_wacc
 from vi.layer1.stage_a import StageAResult, run_stage_a
 from vi.layer1.stage_b import StageBResult, compute_stage_b_scores, run_stage_b
 from vi.layer1.stage_c import StageCResult, run_stage_c
-from vi.management.evidence import count_red_flags
+from vi.management import count_red_flags
 from vi.valuation import (
     DCFAssumptions, MOAT_CAP_YEARS,
     build_valuation_triangle, compute_dcf, compute_liquidation_floor,
@@ -94,7 +94,14 @@ class Layer1PipelineReport:
 # --- Build snapshot per ticker --------------------------------------------
 
 def _compute_default_dcf(conn, ticker, *, fallback_wacc: float = 0.10):
-    """Varsayılan DCF (medium moat). Input eksikse None."""
+    """Layer 1 pipeline için otomatik DCF.
+
+    Moat tier hiyerarşisi (Ders 2/3):
+      - get_moat_tier(conn, ticker): manual > auto_moat_tier_score > medium
+    Bu tier hem CAP hem de WACC discount'una feed edilir.
+    """
+    from vi.moat import get_moat_tier
+
     base_fcf = infer_base_fcf(conn, ticker, method="avg_3y")
     net_debt = infer_net_debt(conn, ticker)
     shares = latest_diluted_shares(conn, ticker)
@@ -107,18 +114,24 @@ def _compute_default_dcf(conn, ticker, *, fallback_wacc: float = 0.10):
     rf = get_risk_free_rate(conn)
     terminal = min(rf, 0.025) if rf is not None else 0.025
 
-    sector_wacc = get_sector_wacc(conn, ticker)
-    wacc = sector_wacc if sector_wacc is not None else fallback_wacc
+    # Ders 4: company-specific WACC (CAPM, fallback sektör, fallback %10)
+    from vi.valuation.wacc import get_company_wacc
+    wacc_info = get_company_wacc(conn, ticker, fallback=fallback_wacc)
+    wacc = wacc_info.wacc
     # Terminal must be < WACC for Gordon; sanity fallback
     if terminal >= wacc:
         terminal = max(0.01, wacc - 0.02)
 
+    # Auto moat tier — her ticker için DB'den (Ders 2.3'te kurduk)
+    moat_tier = get_moat_tier(conn, ticker, default=_DEFAULT_MOAT_TIER)
+
     try:
         return compute_dcf(DCFAssumptions(
             base_fcf=base_fcf, initial_growth_rate=growth,
-            cap_years=MOAT_CAP_YEARS[_DEFAULT_MOAT_TIER],
+            cap_years=MOAT_CAP_YEARS[moat_tier],
             terminal_growth=terminal, wacc=wacc,
             net_debt=net_debt, diluted_shares=shares,
+            moat_tier=moat_tier,   # Ders 3: WACC discount tetikler
         ))
     except (ValueError, ZeroDivisionError):
         return None
@@ -327,13 +340,17 @@ def run_layer1_pipeline(
     stage_c_pass_count = 0
     if include_stage_c:
         # Stage C input: Stage B varsa top-N by composite, yoksa tüm snapshot_tickers
+        # stage_b_top_n=0 → limitsiz (tüm Stage B passer'ları Stage C'ye gider)
         if include_stage_b and stage_b_by_ticker:
             sorted_by_composite = sorted(
                 stage_b_by_ticker.values(),
                 key=lambda r: r.composite_score if r.composite_score is not None else -1,
                 reverse=True,
             )
-            stage_c_input = [r.ticker for r in sorted_by_composite[:stage_b_top_n]]
+            if stage_b_top_n:
+                stage_c_input = [r.ticker for r in sorted_by_composite[:stage_b_top_n]]
+            else:
+                stage_c_input = [r.ticker for r in sorted_by_composite]
         else:
             stage_c_input = list(snapshot_tickers)
 

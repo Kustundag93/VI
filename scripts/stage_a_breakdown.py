@@ -12,16 +12,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import sys
 from collections import Counter
 from pathlib import Path
 from typing import Optional
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
-from vi.db.connection import connect   # noqa: E402
+from vi.db import connect   # noqa: E402
 
 
 def run(eval_date: Optional[str] = None, csv_path: Optional[Path] = None) -> int:

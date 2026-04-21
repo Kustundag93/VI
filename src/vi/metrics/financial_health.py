@@ -26,8 +26,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Optional
 
-from vi.api.fundamentals import get_concept_series, get_fundamental
-from vi.api.prices import get_latest_price
+from vi.api import get_concept_series, get_fundamental
+from vi.api import get_latest_price
 
 
 # Altman Z tier thresholds (classic 1968)

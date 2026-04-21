@@ -29,9 +29,9 @@ from dataclasses import dataclass, field
 from statistics import median
 from typing import Optional
 
-from vi.api.companies import get_company_info
-from vi.api.fundamentals import get_concept_series, get_fundamental
-from vi.api.sector import get_damodaran_industry
+from vi.api import get_company_info
+from vi.api import get_concept_series, get_fundamental
+from vi.api import get_damodaran_industry
 
 log = logging.getLogger(__name__)
 

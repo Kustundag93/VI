@@ -41,6 +41,8 @@ class BackfillConfig:
     skip_universe: bool = False
     skip_companyfacts: bool = False
     skip_prices: bool = False
+    skip_splits: bool = False
+    skip_betas: bool = False
     skip_metrics: bool = False
     skip_stage_a: bool = False
     skip_stage_b: bool = False
@@ -245,6 +247,108 @@ def _step_prices(conn, config: BackfillConfig) -> StepResult:
         )
 
 
+def _step_splits(conn, config: BackfillConfig) -> StepResult:
+    """Stock splits — yfinance'ten historical bölünmeler çek.
+
+    Metrics step'inden ÖNCE çalışmalı: Piotroski eq_offer ve Stage B buyback
+    skoru split-adjusted share count bekler. Nadir eventler — yılda 1-2
+    ticker için yenilenir, çoğu ticker no-op.
+    """
+    name = "splits"
+    start = time.monotonic()
+
+    if config.skip_splits:
+        return StepResult(name=name, status="skipped", duration_sec=0)
+    if not config.force_refresh and _is_fresh(conn, name, config.fresh_threshold_days):
+        return StepResult(name=name, status="skipped", duration_sec=0,
+                           extra={"reason": "fresh"})
+
+    from vi.collectors.yfinance_splits import collect_all
+
+    targets = _target_tickers(conn, config)
+    tickers = [t for t, _ in targets]
+    if not tickers:
+        return StepResult(
+            name=name, status="failed", duration_sec=time.monotonic() - start,
+            error="No target tickers",
+        )
+
+    try:
+        with refresh_session(conn, name) as state:
+            results = collect_all(conn, tickers)
+            total = sum(n for n in results.values() if n > 0)
+            state.records_updated = total
+            failed = [t for t, n in results.items() if n < 0]
+            with_splits = sum(1 for n in results.values() if n > 0)
+
+        return StepResult(
+            name=name, status="success", duration_sec=time.monotonic() - start,
+            records=total,
+            extra={
+                "tickers_processed": len(tickers),
+                "tickers_with_splits": with_splits,
+                "failed": failed[:20],
+            },
+        )
+    except Exception as exc:
+        log.exception("splits step failed")
+        return StepResult(
+            name=name, status="failed", duration_sec=time.monotonic() - start,
+            error=str(exc)[:200],
+        )
+
+
+def _step_betas(conn, config: BackfillConfig) -> StepResult:
+    """yfinance beta (5-yıl) — CAPM WACC için latest-only kayıt.
+
+    Metrics step'inden ÖNCE çalışır: WACC hesabı güncel beta ister.
+    "Latest" semantiği: tek satır tutar, yıl geçtikçe duplicate oluşmaz.
+    """
+    name = "betas"
+    start = time.monotonic()
+
+    if config.skip_betas:
+        return StepResult(name=name, status="skipped", duration_sec=0)
+    if not config.force_refresh and _is_fresh(conn, name, config.fresh_threshold_days):
+        return StepResult(name=name, status="skipped", duration_sec=0,
+                           extra={"reason": "fresh"})
+
+    from vi.collectors.yfinance_betas import collect_all
+
+    targets = _target_tickers(conn, config)
+    tickers = [t for t, _ in targets]
+    if not tickers:
+        return StepResult(
+            name=name, status="failed", duration_sec=time.monotonic() - start,
+            error="No target tickers",
+        )
+
+    try:
+        with refresh_session(conn, name) as state:
+            results = collect_all(conn, tickers)
+            total = sum(n for n in results.values() if n > 0)
+            state.records_updated = total
+            no_beta = sum(1 for n in results.values() if n == 0)
+            failed = [t for t, n in results.items() if n < 0]
+
+        return StepResult(
+            name=name, status="success", duration_sec=time.monotonic() - start,
+            records=total,
+            extra={
+                "tickers_processed": len(tickers),
+                "tickers_with_beta": total,
+                "tickers_without_beta": no_beta,
+                "failed": failed[:20],
+            },
+        )
+    except Exception as exc:
+        log.exception("betas step failed")
+        return StepResult(
+            name=name, status="failed", duration_sec=time.monotonic() - start,
+            error=str(exc)[:200],
+        )
+
+
 def _step_metrics(conn, config: BackfillConfig) -> StepResult:
     name = "metrics"
     start = time.monotonic()
@@ -412,6 +516,8 @@ def run_full_backfill(
         _step_universe,
         _step_companyfacts,
         _step_prices,
+        _step_splits,          # metrics'ten önce: Piotroski eq_offer split-adjusted bekler
+        _step_betas,           # metrics'ten önce: CAPM WACC güncel beta ister
         _step_metrics,
         _step_stage_a,
         _step_stage_b,

@@ -27,22 +27,21 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-from vi.api.metrics import get_metric_series
-from vi.management.evidence import (
+from vi.api import get_metric_series
+from vi.config.thresholds import DEFAULT_STAGE_C
+from vi.management import (
     count_red_flags, get_cfo_ni_ratio_3y, get_incremental_roic,
 )
-from vi.moat.evidence import get_gross_margin_stability, get_share_count_change
+from vi.moat import get_gross_margin_stability, get_share_count_change
 
 
-# Spec thresholds
-BENEISH_PASS_THRESHOLD: float = -1.49
-RED_FLAG_MAX_ALLOWED: int = 2              # >= 3 → fail
-MGMT_QUICK_PASS_RATIO: float = 0.60
-
-# Mgmt quick sub-check thresholds
-CFO_NI_MIN: float = 0.85
-MARGIN_CV_MAX: float = 0.15
-ANNUALIZED_DILUTION_MAX: float = 0.03      # %3/yıl dilution üst sınır
+# Tüm sabitler `vi.config.thresholds.DEFAULT_STAGE_C`'den re-export (backward-compat).
+BENEISH_PASS_THRESHOLD: float = DEFAULT_STAGE_C.beneish_pass
+RED_FLAG_MAX_ALLOWED: int = DEFAULT_STAGE_C.red_flag_max_allowed
+MGMT_QUICK_PASS_RATIO: float = DEFAULT_STAGE_C.mgmt_quick_pass_ratio
+CFO_NI_MIN: float = DEFAULT_STAGE_C.cfo_ni_min
+MARGIN_CV_MAX: float = DEFAULT_STAGE_C.margin_cv_max
+ANNUALIZED_DILUTION_MAX: float = DEFAULT_STAGE_C.annualized_dilution_max
 
 
 @dataclass
@@ -50,6 +49,7 @@ class StageCResult:
     ticker: str
     evaluation_date: str
     passed: bool
+    status: str = "fail"                     # 'pass' | 'fail' | 'awaiting_data'
     reasons_failed: list[str] = field(default_factory=list)
     # Individual check outcomes
     beneish_m_score: Optional[float] = None
@@ -124,14 +124,17 @@ def evaluate_stage_c(
     today = (now or datetime.now(timezone.utc)).date().isoformat()
     result = StageCResult(ticker=ticker, evaluation_date=today, passed=False)
 
+    data_missing: list[str] = []
+    filter_failures: list[str] = []
+
     # 1. Beneish
     m_score, b_pass = _check_beneish(conn, ticker)
     result.beneish_m_score = m_score
     result.beneish_passed = b_pass
     if b_pass is None:
-        result.reasons_failed.append("beneish_missing")
+        data_missing.append("beneish_missing")
     elif not b_pass:
-        result.reasons_failed.append(f"beneish_m_flagged:{m_score:.2f}")
+        filter_failures.append(f"beneish_m_flagged:{m_score:.2f}")
 
     # 2. Red flags
     rf_count, rf_sev, rf_pass = _check_red_flags(conn, ticker, now=now)
@@ -139,32 +142,44 @@ def evaluate_stage_c(
     result.red_flag_severity = rf_sev
     result.red_flag_passed = rf_pass
     if not rf_pass:
-        result.reasons_failed.append(f"red_flag_cluster:{rf_count}({rf_sev})")
+        filter_failures.append(f"red_flag_cluster:{rf_count}({rf_sev})")
 
     # 3. Mgmt quick
     mq_score, mq_pass = _mgmt_quick_score(conn, ticker)
     result.mgmt_quick_score = mq_score
     result.mgmt_passed = mq_pass
     if mq_pass is None:
-        result.reasons_failed.append("mgmt_quick_unevaluable")
+        data_missing.append("mgmt_quick_unevaluable")
     elif not mq_pass:
-        result.reasons_failed.append(f"mgmt_quick_below:{mq_score:.2f}<{MGMT_QUICK_PASS_RATIO}")
+        filter_failures.append(
+            f"mgmt_quick_below:{mq_score:.2f}<{MGMT_QUICK_PASS_RATIO}"
+        )
 
-    result.passed = len(result.reasons_failed) == 0
+    # Status kararı: data eksikse awaiting_data (architectural prensip:
+    # eksik datayla eksik işlem yapmıyoruz). Filter failure varsa fail.
+    if data_missing and not filter_failures:
+        result.status = "awaiting_data"
+        result.reasons_failed = ["awaiting_data", *data_missing]
+        result.passed = False
+    else:
+        result.reasons_failed = [*data_missing, *filter_failures]
+        result.passed = len(result.reasons_failed) == 0
+        result.status = "pass" if result.passed else "fail"
     return result
 
 
 def _upsert_result(conn: sqlite3.Connection, r: StageCResult) -> None:
     conn.execute(
         """INSERT OR REPLACE INTO stage_c_results
-            (ticker, evaluation_date, passed, reasons_failed,
+            (ticker, evaluation_date, passed, status, reasons_failed,
              beneish_m_score, beneish_passed,
              red_flag_count, red_flag_severity, red_flag_passed,
              mgmt_quick_score, mgmt_passed)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             r.ticker, r.evaluation_date,
             1 if r.passed else 0,
+            r.status,
             json.dumps(r.reasons_failed),
             r.beneish_m_score,
             None if r.beneish_passed is None else (1 if r.beneish_passed else 0),

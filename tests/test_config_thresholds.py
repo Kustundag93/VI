@@ -82,11 +82,6 @@ def test_evidence_exec_freq_for_helper():
 
 def test_decision_defaults():
     d = DEFAULT_DECISION
-    assert d.proposal_min_piotroski == 7
-    # Proposal quality gate
-    assert d.min_mos == 0.15
-    assert d.max_mos == 0.60
-    assert d.min_conviction == 4
     # Weekly report sweet spot
     assert d.weekly_report_min_mos == 0.10
     assert d.weekly_report_max_mos == 0.45
@@ -184,18 +179,6 @@ def test_thresholds_are_frozen():
 
 
 # --- Script consistency (config senkronizasyonu) ------
-
-def test_propose_positions_uses_config():
-    """scripts/propose_positions.py config'den threshold'ları çekmeli."""
-    propose_path = Path(__file__).resolve().parents[1] / "scripts" / "propose_positions.py"
-    assert propose_path.exists(), f"propose_positions.py bulunamadı: {propose_path}"
-
-    src = propose_path.read_text("utf-8")
-    # Config'den çeken import'lar olmalı
-    assert "DEFAULT_DECISION.min_mos" in src, "propose_positions: min_mos config'den"
-    assert "DEFAULT_DECISION.max_mos" in src, "propose_positions: max_mos config'den"
-    assert "DEFAULT_DECISION.min_conviction" in src, "propose_positions: min_conviction config'den"
-
 
 def test_weekly_report_uses_config():
     """scripts/weekly_report.py config'den MoS threshold'larını çekmeli."""

@@ -226,3 +226,115 @@ def test_save_existing_catalyst_preserves_id():
         "SELECT COUNT(*) c FROM catalysts WHERE ticker = 'U'"
     ).fetchone()
     assert rows["c"] == 1
+
+
+# ---- Ders 6: hiyerarşik catalyst (Klarman + Buffett sentezi) -------------
+
+from vi.catalyst import has_implicit_compounder_catalyst, has_valid_catalyst
+
+
+def _seed_signal(conn, ticker: str, signal_code: float, fy: int = 2025):
+    """Compounder signal'i company_metrics'e yaz."""
+    conn.execute(
+        """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+           VALUES (?, ?, 'incremental_roic_signal', ?, '2026-04-17')""",
+        (ticker, fy, signal_code),
+    )
+
+
+def test_implicit_catalyst_wide_moat_capital_returning():
+    """Wide + capital-returning → AAPL sınıfı, en güçlü implicit catalyst."""
+    conn = _temp_db()
+    _seed_signal(conn, "AAPL", 2.0)
+    conn.commit()
+    ok, reason = has_implicit_compounder_catalyst(conn, "AAPL", "wide")
+    assert ok is True
+    assert "capital-returning" in reason.lower() or "buffett" in reason.lower()
+
+
+def test_implicit_catalyst_wide_moat_capital_light():
+    """Wide + capital-light → See's Candies sınıfı."""
+    conn = _temp_db()
+    _seed_signal(conn, "V", 1.0)
+    conn.commit()
+    ok, reason = has_implicit_compounder_catalyst(conn, "V", "wide")
+    assert ok is True
+    assert "capital-light" in reason.lower()
+
+
+def test_implicit_catalyst_wide_moat_no_signal_time_is_catalyst():
+    """Wide moat tek başına — signal yok ama Buffett'a göre OK."""
+    conn = _temp_db()
+    conn.commit()
+    ok, reason = has_implicit_compounder_catalyst(conn, "KO", "wide")
+    assert ok is True
+    assert "time" in reason.lower() or "buffett" in reason.lower()
+
+
+def test_implicit_catalyst_wide_moat_shrinking_rejected():
+    """Wide moat ama shrinking_unprofitable → REDDEDİLİR (bozuk compounder)."""
+    conn = _temp_db()
+    _seed_signal(conn, "BROKEN", -1.0)
+    conn.commit()
+    ok, reason = has_implicit_compounder_catalyst(conn, "BROKEN", "wide")
+    assert ok is False
+    assert "shrinking" in reason.lower() or "bozuk" in reason.lower()
+
+
+def test_implicit_catalyst_medium_moat_requires_capital_returning():
+    """Medium moat tek başına YETMEZ — capital-returning signal gerekli."""
+    conn = _temp_db()
+    _seed_signal(conn, "NORMAL", 0.0)
+    conn.commit()
+    ok, _ = has_implicit_compounder_catalyst(conn, "NORMAL", "medium")
+    assert ok is False   # signal 0 (normal) yetersiz
+
+    # Ama capital-returning olursa OK
+    _seed_signal(conn, "STRONG", 2.0)
+    conn.commit()
+    ok2, reason = has_implicit_compounder_catalyst(conn, "STRONG", "medium")
+    assert ok2 is True
+    assert "capital-returning" in reason.lower() or "aapl" in reason.lower()
+
+
+def test_implicit_catalyst_narrow_moat_denied():
+    """Narrow moat → implicit YOK, Klarman'ın explicit catalyst'i şart."""
+    conn = _temp_db()
+    _seed_signal(conn, "OXY", 2.0)  # signal yüksek bile olsa
+    conn.commit()
+    ok, _ = has_implicit_compounder_catalyst(conn, "OXY", "narrow")
+    assert ok is False
+
+
+def test_implicit_catalyst_none_moat_denied():
+    """None moat → her zaman explicit gerekli."""
+    conn = _temp_db()
+    ok, _ = has_implicit_compounder_catalyst(conn, "X", "none")
+    assert ok is False
+
+
+def test_has_valid_catalyst_explicit_wins():
+    """Explicit catalyst varsa her moat tier'da geçer."""
+    conn = _temp_db()
+    save_catalyst(conn, _make(ticker="OXY"))   # narrow moat bile olsa explicit yeter
+    ok, cat_type, _ = has_valid_catalyst(conn, "OXY", "narrow")
+    assert ok is True
+    assert cat_type == "explicit"
+
+
+def test_has_valid_catalyst_implicit_fallback():
+    """Explicit yok, implicit var (wide moat) → compounder_implicit."""
+    conn = _temp_db()
+    _seed_signal(conn, "MSFT", 2.0)
+    conn.commit()
+    ok, cat_type, _ = has_valid_catalyst(conn, "MSFT", "wide")
+    assert ok is True
+    assert cat_type == "compounder_implicit"
+
+
+def test_has_valid_catalyst_none():
+    """Explicit yok + implicit yok (narrow moat) → catalyst yok."""
+    conn = _temp_db()
+    ok, cat_type, _ = has_valid_catalyst(conn, "OXY", "narrow")
+    assert ok is False
+    assert cat_type == "none"

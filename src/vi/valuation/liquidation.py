@@ -28,7 +28,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Optional
 
-from vi.api.fundamentals import get_concept_series, get_fundamental
+from vi.api import get_concept_series, get_fundamental
 
 log = logging.getLogger(__name__)
 

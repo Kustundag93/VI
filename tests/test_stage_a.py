@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 from vi.layer1.stage_a import evaluate_ticker, run_stage_a
 
 
@@ -118,13 +118,69 @@ def test_unknown_ticker_fails():
 
 # ---- Filter 2: metrics not computed ----
 
-def test_no_metrics_fails():
+def test_no_metrics_routes_to_awaiting_data():
+    """Data Quality Gate: metric'ler hesaplanmamışsa ticker awaiting_data bucket'ına düşer,
+    filter kriterleri çalıştırılmaz (eksik datayla eksik işlem yapmıyoruz)."""
     conn = _fresh_db()
     _insert_company(conn, "NEW")
     conn.commit()
     r = evaluate_ticker(conn, "NEW", now=NOW)
     assert r.passed is False
+    assert r.status == "awaiting_data"
+    assert "awaiting_data" in r.reasons_failed
+    # Spesifik eksiklik raporlanmalı (hangi scope alanı?)
+    assert any("piotroski_latest" in x for x in r.reasons_failed)
+
+
+def test_data_gate_bypass_reveals_legacy_reason():
+    """enforce_data_gate=False → eski davranış; gate atlandığında Piotroski
+    sorgusu None dönüp metrics_not_computed reason'u görünür."""
+    conn = _fresh_db()
+    _insert_company(conn, "NEW")
+    conn.commit()
+    r = evaluate_ticker(conn, "NEW", now=NOW, enforce_data_gate=False)
+    assert r.passed is False
+    assert r.status == "fail"
     assert "metrics_not_computed" in r.reasons_failed
+
+
+def test_awaiting_data_partial_fundamentals():
+    """GOOGL/META gerçek dünya senaryosu: metric var ama 1 yıl ROIC eksik →
+    awaiting_data bucket'ına düşmeli (filter kriterleri çalıştırılmaz)."""
+    conn = _fresh_db()
+    _seed_perfect_company(conn, "GAP")
+    conn.execute(
+        """DELETE FROM company_metrics
+           WHERE ticker='GAP' AND metric_name='roic_classical' AND fiscal_year=2022"""
+    )
+    conn.commit()
+    r = evaluate_ticker(conn, "GAP", now=NOW)
+    assert r.status == "awaiting_data"
+    assert any("roic_3y" in x and "2022" in x for x in r.reasons_failed)
+
+
+def test_awaiting_data_status_persisted():
+    """run_stage_a persist ettiğinde status kolonunda 'awaiting_data' var mı?"""
+    conn = _fresh_db()
+    _insert_company(conn, "NEW")
+    conn.commit()
+    run_stage_a(conn, tickers=["NEW"], now=NOW)
+    row = conn.execute(
+        "SELECT status, passed FROM stage_a_results WHERE ticker='NEW'"
+    ).fetchone()
+    assert row["status"] == "awaiting_data"
+    assert row["passed"] == 0
+
+
+def test_pass_status_persisted_for_clean_company():
+    conn = _fresh_db()
+    _seed_perfect_company(conn, "GOOD")
+    run_stage_a(conn, tickers=["GOOD"], now=NOW)
+    row = conn.execute(
+        "SELECT status, passed FROM stage_a_results WHERE ticker='GOOD'"
+    ).fetchone()
+    assert row["status"] == "pass"
+    assert row["passed"] == 1
 
 
 # ---- Filter 3: Piotroski ----
@@ -167,7 +223,8 @@ def test_roic_below_wacc_any_year_fails():
     conn.commit()
     r = evaluate_ticker(conn, "LOWROIC", now=NOW)
     assert r.passed is False
-    assert any("roic_below_wacc:2022" in x for x in r.reasons_failed)
+    # Sector-aware threshold'dan sonra mesaj formatı: roic_below_threshold:YEAR:...
+    assert any("roic_below_threshold:2022" in x for x in r.reasons_failed)
 
 
 def test_damodaran_missing_uses_fallback():
@@ -188,28 +245,31 @@ def test_damodaran_missing_uses_fallback():
     assert r.passed is True
 
 
-# ---- Filter 5: CFO/NI ratio ----
+# ---- CFO/NI artık Stage A'da değil — Stage C anti-trap katmanında ----
+# (2026-04-20: duplicate kontrol kaldırıldı; cyclical trough şirketleri
+#  Stage B/C'ye bırakılıyor. Ratio alanı metric-log için hesaplanmaya devam
+#  ediyor ama reason'a eklenmiyor.)
 
-def test_low_cfo_ni_ratio_fails():
+def test_low_cfo_ni_ratio_does_not_fail_stage_a():
+    """Eski Filter 5 artık Stage A'da değil — ratio hesaplanır ama geçer."""
     conn = _fresh_db()
     _insert_company(conn, "EARN")
     _insert_wacc(conn, "Computers/Peripherals", 0.08)
-    # Piotroski + ROIC OK
     for year in (2021, 2022, 2023):
         _insert_metric(conn, "EARN", year, "piotroski_fscore", 7.0)
         _insert_metric(conn, "EARN", year, "roic_classical", 0.15)
-        # CFO 60, NI 100 → ratio = 0.60 < 0.85
         _insert_fundamental(conn, "EARN", year, "cfo", 60.0)
         _insert_fundamental(conn, "EARN", year, "net_income", 100.0)
     conn.commit()
 
     r = evaluate_ticker(conn, "EARN", now=NOW)
-    assert r.passed is False
-    assert any("cfo_ni_below" in x for x in r.reasons_failed)
-    assert r.cfo_ni_ratio_3y == pytest.approx(0.60)
+    assert r.passed is True
+    assert not any("cfo_ni" in x for x in r.reasons_failed)
+    assert r.cfo_ni_ratio_3y == pytest.approx(0.60)  # log için hesaplanır
 
 
-def test_negative_cumulative_ni_fails():
+def test_negative_cumulative_ni_does_not_fail_stage_a():
+    """3-yıl kümülatif NI<=0 artık Stage A'yı eleyemez (Stage C işi)."""
     conn = _fresh_db()
     _insert_company(conn, "LOSS")
     _insert_wacc(conn, "Computers/Peripherals", 0.08)
@@ -217,95 +277,12 @@ def test_negative_cumulative_ni_fails():
         _insert_metric(conn, "LOSS", year, "piotroski_fscore", 7.0)
         _insert_metric(conn, "LOSS", year, "roic_classical", 0.15)
         _insert_fundamental(conn, "LOSS", year, "cfo", 10.0)
-        _insert_fundamental(conn, "LOSS", year, "net_income", -50.0)   # Σni < 0
+        _insert_fundamental(conn, "LOSS", year, "net_income", -50.0)
     conn.commit()
 
     r = evaluate_ticker(conn, "LOSS", now=NOW)
-    assert r.passed is False
-    assert "cfo_ni_unevaluable" in r.reasons_failed
-
-
-# ---- Filter 6: red flag combo ----
-
-def test_restatement_plus_cfo_departure_fails():
-    conn = _fresh_db()
-    _seed_perfect_company(conn, "REDFLAG")
-    # Her iki event'i de son 2 yıla yerleştir
-    conn.executemany(
-        """INSERT INTO sec_events (cik, ticker, filing_date, form, items, accession_number)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        [
-            ("1", "REDFLAG", "2025-06-01", "8-K", "4.02", "r1"),
-            ("1", "REDFLAG", "2025-07-01", "8-K", "5.02", "r2"),
-        ],
-    )
-    conn.commit()
-    r = evaluate_ticker(conn, "REDFLAG", now=NOW)
-    assert r.passed is False
-    assert r.has_red_flag_combo is True
-    assert any("red_flag_combo" in x for x in r.reasons_failed)
-
-
-def test_only_cfo_departure_no_combo_passes():
-    """CFO ayrılması + restatement YOK → kombinasyon yok, geçer."""
-    conn = _fresh_db()
-    _seed_perfect_company(conn, "CFOONLY")
-    conn.execute(
-        """INSERT INTO sec_events (cik, ticker, filing_date, form, items, accession_number)
-           VALUES ('1', 'CFOONLY', '2025-06-01', '8-K', '5.02', 'cd1')"""
-    )
-    conn.commit()
-    r = evaluate_ticker(conn, "CFOONLY", now=NOW)
-    assert r.has_red_flag_combo is False
     assert r.passed is True
-
-
-def test_only_restatement_no_combo_passes():
-    conn = _fresh_db()
-    _seed_perfect_company(conn, "RESTOK")
-    conn.execute(
-        """INSERT INTO sec_events (cik, ticker, filing_date, form, items, accession_number)
-           VALUES ('1', 'RESTOK', '2025-06-01', '8-K', '4.02', 'r1')"""
-    )
-    conn.commit()
-    r = evaluate_ticker(conn, "RESTOK", now=NOW)
-    assert r.has_red_flag_combo is False
-    assert r.passed is True
-
-
-def test_auditor_change_plus_cfo_departure_fails():
-    conn = _fresh_db()
-    _seed_perfect_company(conn, "AUDIT")
-    conn.executemany(
-        """INSERT INTO sec_events (cik, ticker, filing_date, form, items, accession_number)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        [
-            ("1", "AUDIT", "2025-06-01", "8-K", "4.01", "a1"),
-            ("1", "AUDIT", "2025-07-01", "8-K", "5.02", "a2"),
-        ],
-    )
-    conn.commit()
-    r = evaluate_ticker(conn, "AUDIT", now=NOW)
-    assert r.passed is False
-    assert r.has_red_flag_combo is True
-
-
-def test_old_events_outside_window_do_not_fail():
-    conn = _fresh_db()
-    _seed_perfect_company(conn, "OLDEV")
-    # 3 yıl önceki restatement + CFO dep → 2 yıl window dışında
-    conn.executemany(
-        """INSERT INTO sec_events (cik, ticker, filing_date, form, items, accession_number)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        [
-            ("1", "OLDEV", "2022-06-01", "8-K", "4.02", "x1"),
-            ("1", "OLDEV", "2022-07-01", "8-K", "5.02", "x2"),
-        ],
-    )
-    conn.commit()
-    r = evaluate_ticker(conn, "OLDEV", now=NOW)
-    assert r.has_red_flag_combo is False
-    assert r.passed is True
+    assert "cfo_ni_unevaluable" not in r.reasons_failed
 
 
 # ---- Persistence ----

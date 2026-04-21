@@ -34,6 +34,8 @@ SERIES: dict[str, str] = {
     "GDPC1": "quarterly",    # Real GDP
     "GDP": "quarterly",      # Nominal GDP (Buffett Indicator paydası)
     "WILL5000IND": "daily",  # Wilshire 5000 (Buffett Indicator payı)
+    # PM market_context Katman 1 — makro rejim
+    "DTWEXBGS": "daily",     # DXY — Broad US Dollar Index (trade-weighted)
 }
 
 

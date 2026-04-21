@@ -1,0 +1,34 @@
+ticker,t,tm1,tm2,years_available,missing_count,unique_concepts,missing_concepts
+APA,2025,2024,2023,3,2,revenue,revenue@2025; revenue@2024
+CRL,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+CTAS,2025,2024,2023,3,1,cogs,cogs@2024
+CTSH,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+DE,2025,2024,2023,3,4,"current_assets, current_liabilities",current_assets@2025; current_liabilities@2025; current_assets@2024; current_liabilities@2024
+DHI,2025,2024,2023,3,4,"current_assets, current_liabilities",current_assets@2025; current_liabilities@2025; current_assets@2024; current_liabilities@2024
+FOX,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+FOXA,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+GEV,2025,,,2,0,,Only 2 years fundamentals
+HII,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+HUM,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+HWM,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+IQV,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+KR,2025,2024,2022,3,2,cogs,cogs@2025; cogs@2024
+LEN,2025,2024,2023,3,5,"cogs, current_assets, current_liabilities",current_assets@2025; current_liabilities@2025; cogs@2024; current_assets@2024; current_liabilities@2024
+LIN,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+LYV,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+MTD,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+NVR,2025,2024,2023,3,6,"cogs, current_assets, current_liabilities",cogs@2025; current_assets@2025; current_liabilities@2025; cogs@2024; current_assets@2024; current_liabilities@2024
+NWS,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+NWSA,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+PCAR,2025,2024,2023,3,4,"current_assets, current_liabilities",current_assets@2025; current_liabilities@2025; current_assets@2024; current_liabilities@2024
+PHM,2025,2024,2023,3,6,"cogs, current_assets, current_liabilities",cogs@2025; current_assets@2025; current_liabilities@2025; cogs@2024; current_assets@2024; current_liabilities@2024
+PSKY,2025,,,1,0,,Only 1 years fundamentals
+Q,2025,,,1,0,,Only 1 years fundamentals
+SLB,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+SNA,2025,2024,2023,3,2,cogs,cogs@2025; cogs@2024
+SNDK,2025,,,1,0,,Only 1 years fundamentals
+SOLV,2025,,,2,0,,Only 2 years fundamentals
+STZ,2025,2024,2023,3,2,diluted_shares,diluted_shares@2025; diluted_shares@2024
+SW,2025,,,2,0,,Only 2 years fundamentals
+TXT,2025,2024,2023,3,6,"cogs, current_assets, current_liabilities",cogs@2025; current_assets@2025; current_liabilities@2025; cogs@2024; current_assets@2024; current_liabilities@2024
+WSM,2025,2024,2023,3,1,cogs,cogs@2024

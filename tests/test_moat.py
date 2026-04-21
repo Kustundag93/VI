@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 from vi.moat import (
     HelmerAssessment, MoatAssessment, PorterAssessment, PowerScore,
     derive_moat_tier, get_latest_moat_assessment, get_moat_assessment,
@@ -71,7 +71,7 @@ def test_derive_wide_moat_with_two_strong_powers():
     )
     tier, cap = derive_moat_tier(helmer)
     assert tier == "wide"
-    assert cap == 15
+    assert cap == 20   # Ders 4 / 4.2: wide CAP 15→20 güncellendi
 
 
 def test_derive_medium_moat_one_strong():
@@ -86,7 +86,7 @@ def test_derive_medium_moat_one_strong():
     )
     tier, cap = derive_moat_tier(helmer)
     assert tier == "medium"
-    assert cap == 8
+    assert cap == 10   # Ders 4 / 4.2: medium CAP 8→10
 
 
 def test_derive_medium_moat_three_moderate():
@@ -115,7 +115,7 @@ def test_derive_narrow_single_moderate():
     )
     tier, cap = derive_moat_tier(helmer)
     assert tier == "narrow"
-    assert cap == 4
+    assert cap == 5   # Ders 4 / 4.2: narrow CAP 4→5
 
 
 def test_derive_narrow_weak_signal():
@@ -173,7 +173,7 @@ def test_save_and_retrieve_roundtrip():
     assert loaded is not None
     assert loaded.ticker == "TEST"
     assert loaded.tier == "wide"
-    assert loaded.cap_years == 15
+    assert loaded.cap_years == 20   # Ders 4 / 4.2: wide CAP 15→20
     assert loaded.helmer.scale_economies.benefit == 5
     assert loaded.helmer.scale_economies.barrier == 5
     assert loaded.porter.new_entrants == 4
@@ -355,3 +355,211 @@ def test_share_count_change_dilution():
     conn.commit()
     r = get_share_count_change(conn, "DIL")
     assert r["pct_change"] == pytest.approx(0.5)
+
+
+# ---- Auto moat tier (Ders 2 / 2.3) ----
+
+def _seed_strong_wide_moat(conn, ticker: str):
+    """Wide moat skoru için sentetik strong sinyaller — 7/7 beklenir."""
+    from datetime import date
+    # 1) ROIC > WACC 5/5 yıl (wacc ~8%, roic %25)
+    for y in range(2019, 2024):
+        _insert_fund(conn, ticker, y, "revenue", 1000 * (1.05 ** (y - 2019)))
+        _insert_fund(conn, ticker, y, "cogs", 400 * (1.05 ** (y - 2019)))   # margin stable %60
+        conn.execute(
+            """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+               VALUES (?, ?, 'roic_classical', 0.25, '2026-04-17')""",
+            (ticker, y),
+        )
+    # 2) Margin CV düşük — revenue/cogs seed yukarıda stable
+    # 3) Buyback (5 yıl hisse azalması %5)
+    _insert_fund(conn, ticker, 2019, "diluted_shares", 100.0)
+    _insert_fund(conn, ticker, 2023, "diluted_shares", 85.0)  # -15% / 5yr = -3.2% CAGR
+    # 4) Capital-returning compounder signal (skor 2)
+    conn.execute(
+        """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+           VALUES (?, 2023, 'incremental_roic_signal', 2.0, '2026-04-17')""",
+        (ticker,),
+    )
+    # 5) Sektör WACC (Damodaran) — get_roic_durability bunu aradığı için
+    conn.execute(
+        """INSERT INTO damodaran_company_mapping (ticker, company_name, damodaran_industry, country, as_of_date)
+           VALUES (?, 'Test', 'Software', 'US', '2026-04-16')""",
+        (ticker,),
+    )
+    conn.execute(
+        """INSERT INTO damodaran_datasets (dataset_name, industry_name, metric_name, metric_value, as_of_date, source_file)
+           VALUES ('wacc', 'Software', 'WACC', 0.08, '2026-04-16', 'test.csv')""",
+    )
+
+
+def test_auto_moat_tier_wide_strong_signals():
+    """4 sinyalin hepsi güçlü → score ≥5 → wide."""
+    from vi.moat import derive_auto_moat_tier
+    conn = _temp_db()
+    _seed_strong_wide_moat(conn, "STRONG")
+    conn.commit()
+    result = derive_auto_moat_tier(conn, "STRONG")
+    assert result is not None
+    tier, score = result
+    assert tier == "wide"
+    assert score >= 5
+
+
+def test_auto_moat_tier_none_no_signals():
+    """Hiçbir sinyal güçlü değil → narrow veya none."""
+    from vi.moat import derive_auto_moat_tier
+    conn = _temp_db()
+    # Sadece 2 sinyal seed (min için) ama hepsi zayıf
+    # ROIC data var ama < WACC
+    for y in range(2019, 2024):
+        _insert_fund(conn, "WEAK", y, "revenue", 1000)
+        _insert_fund(conn, "WEAK", y, "cogs", 900 + y % 2 * 50)   # oynak margin
+        conn.execute(
+            """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+               VALUES ('WEAK', ?, 'roic_classical', 0.02, '2026-04-17')""",   # ROIC %2 << WACC
+            (y,),
+        )
+    conn.execute(
+        """INSERT INTO damodaran_company_mapping (ticker, company_name, damodaran_industry, country, as_of_date)
+           VALUES ('WEAK', 'Test', 'Software', 'US', '2026-04-16')""",
+    )
+    conn.execute(
+        """INSERT INTO damodaran_datasets (dataset_name, industry_name, metric_name, metric_value, as_of_date, source_file)
+           VALUES ('wacc', 'Software', 'WACC', 0.08, '2026-04-16', 'test.csv')""",
+    )
+    # Share count stabil
+    _insert_fund(conn, "WEAK", 2019, "diluted_shares", 100.0)
+    _insert_fund(conn, "WEAK", 2023, "diluted_shares", 102.0)  # hafif dilüsyon
+    conn.commit()
+    result = derive_auto_moat_tier(conn, "WEAK")
+    assert result is not None
+    tier, score = result
+    assert score <= 2   # düşük skor
+    assert tier in ("narrow", "none")
+
+
+def test_auto_moat_tier_insufficient_signals_returns_none():
+    """< 2 sinyal okunabiliyorsa None (veri yetersiz)."""
+    from vi.moat import derive_auto_moat_tier
+    conn = _temp_db()
+    # Hiç veri yok
+    conn.commit()
+    assert derive_auto_moat_tier(conn, "EMPTY") is None
+
+
+def test_get_moat_tier_manual_wins_over_auto():
+    """Manual assessment varsa auto'yu geçer."""
+    from vi.moat import get_moat_tier
+    conn = _temp_db()
+    # Auto skor 0 → none
+    conn.execute(
+        """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+           VALUES ('X', 2023, 'auto_moat_tier_score', 0.0, '2026-04-17')""",
+    )
+    # Manual wide
+    from datetime import date
+    save_moat_assessment(conn, MoatAssessment(
+        ticker="X", assessment_date=date(2026, 4, 15).isoformat(),
+        porter=_porter(), helmer=_all_powers(5, 5),
+        tier="wide", cap_years=15, evidence="test", assessed_by="test", confidence=1.0,
+    ))
+    conn.commit()
+    assert get_moat_tier(conn, "X") == "wide"   # manual wins
+
+
+def test_get_moat_tier_auto_used_when_no_manual():
+    """Manual yoksa auto skor kullanılır."""
+    from vi.moat import get_moat_tier
+    conn = _temp_db()
+    # Sadece auto score — wide (6)
+    conn.execute(
+        """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+           VALUES ('Y', 2023, 'auto_moat_tier_score', 6.0, '2026-04-17')""",
+    )
+    conn.commit()
+    assert get_moat_tier(conn, "Y") == "wide"
+
+
+def test_get_moat_tier_default_when_nothing():
+    """Hiç veri yoksa default."""
+    from vi.moat import get_moat_tier
+    conn = _temp_db()
+    conn.commit()
+    assert get_moat_tier(conn, "Z") == "medium"
+    assert get_moat_tier(conn, "Z", default="narrow") == "narrow"
+
+
+# ---- Ders 7: Sinyal kalibrasyonu ------------------------------------------
+
+def test_margin_stability_net_margin_fallback_for_finance():
+    """V/MA tipi finansal firma: cogs yok → net_income/revenue fallback."""
+    from vi.moat import get_gross_margin_stability
+    conn = _temp_db()
+    # Cogs YOK, revenue ve net_income var
+    for y in range(2021, 2026):
+        _insert_fund(conn, "FIN", y, "revenue", 10_000 + y * 500)  # büyüyor
+        _insert_fund(conn, "FIN", y, "net_income", (10_000 + y * 500) * 0.30)  # stabil %30 net margin
+    conn.commit()
+    r = get_gross_margin_stability(conn, "FIN", n_years=5)
+    assert r["cv"] is not None
+    assert r["source"] == "net_fallback"
+    # %30 stabil net margin → CV düşük
+    assert r["cv"] < 0.01
+
+
+def test_margin_stability_gross_preferred_over_net():
+    """cogs varsa gross kullanılır (net fallback'e düşmez)."""
+    from vi.moat import get_gross_margin_stability
+    conn = _temp_db()
+    for y in range(2021, 2026):
+        _insert_fund(conn, "IND", y, "revenue", 10_000)
+        _insert_fund(conn, "IND", y, "cogs", 4_000)    # stabil %60 gross
+        _insert_fund(conn, "IND", y, "net_income", 1_500)
+    conn.commit()
+    r = get_gross_margin_stability(conn, "IND", n_years=5)
+    assert r["source"] == "gross"
+    assert r["mean_margin"] == pytest.approx(0.60)
+
+
+def test_auto_moat_tier_msft_style_reinvestment_wide():
+    """MSFT-tipi: 5/5 ROIC, stabil margin, hafif buyback (-%0.47), reinvestment signal.
+
+    Ders 7/7.1 + 7.3: buyback kademeli +0.5, reinvestment signal +1.5 →
+    Önceki 'medium' (score 4) yerine 'wide' (score ≥5).
+    """
+    from vi.moat import derive_auto_moat_tier
+    conn = _temp_db()
+    # ROIC 5/5 üst üste WACC üstü
+    for y in range(2019, 2024):
+        conn.execute(
+            """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+               VALUES ('MSFT', ?, 'roic_classical', 0.30, '2026-04-17')""",
+            (y,),
+        )
+        _insert_fund(conn, "MSFT", y, "revenue", 100_000 * (1.15 ** (y - 2019)))
+        _insert_fund(conn, "MSFT", y, "cogs", 30_000 * (1.15 ** (y - 2019)))  # %70 gross stable
+    # Damodaran mapping
+    conn.execute(
+        """INSERT INTO damodaran_company_mapping (ticker, company_name, damodaran_industry, country, as_of_date)
+           VALUES ('MSFT', 'M', 'Software', 'US', '2026-04-16')""",
+    )
+    conn.execute(
+        """INSERT INTO damodaran_datasets (dataset_name, industry_name, metric_name, metric_value, as_of_date, source_file)
+           VALUES ('wacc', 'Software', 'WACC', 0.09, '2026-04-16', 'test.csv')""",
+    )
+    # Hafif buyback %0.47 ann (MSFT gerçek değer)
+    _insert_fund(conn, "MSFT", 2019, "diluted_shares", 100.0)
+    _insert_fund(conn, "MSFT", 2023, "diluted_shares", 98.0)  # %2 düşüş / 4 yr ≈ %0.5 ann
+    # Reinvestment compounder signal
+    conn.execute(
+        """INSERT INTO company_metrics (ticker, fiscal_year, metric_name, value, computed_at)
+           VALUES ('MSFT', 2023, 'incremental_roic_signal', 1.5, '2026-04-17')""",
+    )
+    conn.commit()
+
+    result = derive_auto_moat_tier(conn, "MSFT")
+    assert result is not None
+    tier, score = result
+    assert tier == "wide"   # 7.1 + 7.3 kombine etkisi
+    assert score >= 5.0

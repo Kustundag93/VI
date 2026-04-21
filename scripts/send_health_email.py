@@ -20,11 +20,8 @@ import argparse
 import logging
 import subprocess
 import sys
-from pathlib import Path
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
 from vi.config import PROJECT_ROOT                        # noqa: E402
 from vi.notifications import send_email                    # noqa: E402

@@ -32,11 +32,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from vi.api.events import get_sec_events
-from vi.api.prices import get_latest_price
-from vi.management.evidence import count_red_flags
+from vi.api import get_sec_events
+from vi.api import get_latest_price
+from vi.management import count_red_flags
 from vi.portfolio.persistence import get_open_positions
-from vi.thesis.persistence import get_thesis
+from vi.thesis import get_thesis
 
 
 # Spec Layer 4d #2: Fiyat fair value'nin %90'ına ulaşırsa trim/exit sinyali

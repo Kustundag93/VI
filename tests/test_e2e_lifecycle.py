@@ -15,9 +15,9 @@ import sqlite3
 import pytest
 
 from vi.audit import get_decision_logs, log_decision
-from vi.broker.ibkr import OrderResult, place_market_order_audited
+from vi.broker import OrderResult, place_market_order_audited
 from vi.catalyst import Catalyst, save_catalyst
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 from vi.decision import run_decision_checklist
 from vi.kelly import suggest_size_from_thesis
 from vi.portfolio import (
@@ -248,13 +248,16 @@ def test_full_lifecycle_analyze_to_close():
 
 
 def test_lifecycle_refuses_open_without_catalyst():
-    """Catalyst yoksa checklist #5 block → all_checks_passed False."""
+    """Narrow moat + catalyst yoksa checklist #5 block (Klarman kuralı).
+    Ders 6 sonrası: wide moat ise 'time is catalyst' implicit geçer; narrow/none ise şart.
+    """
     conn = _temp_db()
     _seed_company(conn, "NOCAT", sector="Consumer Staples")
 
     thesis = _strong_thesis(catalyst_id=999)   # var olmayan catalyst
     thesis.ticker = "NOCAT"
     thesis.catalyst_ids = []                    # hiç catalyst yok
+    thesis.moat_tier = "narrow"                 # Klarman kuralı: explicit şart
     tid = save_thesis(conn, thesis)
 
     state = get_portfolio_state(conn)

@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 from vi.valuation.relative import (
     SECTOR_PREFERRED_METHOD, compute_relative_valuation,
 )

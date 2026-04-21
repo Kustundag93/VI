@@ -25,7 +25,9 @@ from typing import Iterable, Optional
 import requests
 
 from vi.collectors.rate_limit import RateLimiter
-from vi.collectors.sec_shared import SEC_RATE_LIMITER, make_sec_session
+from vi.collectors.sec_shared import (
+    SEC_RATE_LIMITER, fetch_submissions_cached, make_sec_session,
+)
 from vi.data_quality import collector_run
 
 log = logging.getLogger(__name__)
@@ -148,7 +150,15 @@ def collect_events(
     session: Optional[requests.Session] = None,
     rate_limiter: RateLimiter = _DEFAULT_RATE_LIMITER,
     incremental: bool = True,
+    write_submissions_cache: bool = False,
 ) -> int:
+    """8-K / NT event refresh.
+
+    write_submissions_cache=True: fetch edilen submissions.json disk cache'e
+    de yazılır (sec_shared.SUBMISSIONS_CACHE_DIR). Weekly job companyfacts
+    tarafında smart-skip bu cache'i okur — paylaşım tek submissions fetch
+    ile iki collector'ü besler. Default False: testler etkilenmez.
+    """
     owns = session is None
     if owns:
         session = make_sec_session()
@@ -165,8 +175,23 @@ def collect_events(
             if owns:
                 session.close()
 
+        if write_submissions_cache:
+            _write_submissions_cache(cik, subs)
+
         since = latest_event_date(conn, ticker) if incremental else None
         events = extract_events(subs, ticker, since_date=since)
         written = upsert_events(conn, events)
         h.set_records(written)
         return written
+
+
+def _write_submissions_cache(cik: int, subs: dict) -> None:
+    """Best-effort: disk cache'e yaz; hata olursa loglayıp devam et."""
+    import json
+    from vi.collectors.sec_shared import SUBMISSIONS_CACHE_DIR
+    path = SUBMISSIONS_CACHE_DIR / f"CIK{cik:010d}.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(subs), encoding="utf-8")
+    except OSError as e:
+        log.warning("submissions cache write başarısız (CIK=%d): %s", cik, e)

@@ -1,0 +1,14 @@
+{
+  "stage_a": {
+    "sector_roic_spread": {
+      "Industrials": 0.0057,
+      "Health Care": 0.0,
+      "Information Technology": 0.0,
+      "Materials": 0.0,
+      "Consumer Discretionary": 0.0521,
+      "Communication Services": 0.0,
+      "Consumer Staples": 0.0196,
+      "Energy": 0.0163
+    }
+  }
+}

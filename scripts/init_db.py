@@ -5,17 +5,13 @@ Kullanım:
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 
 # src/ layout — kurulu olmasa bile doğrudan çalışabilsin
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
 from vi.config import DATA_DIR, DB_PATH            # noqa: E402
-from vi.db.connection import connect               # noqa: E402
-from vi.db.schema import apply_migrations, apply_schema   # noqa: E402
+from vi.db import connect               # noqa: E402
+from vi.db import apply_migrations, apply_schema   # noqa: E402
 
 
 def main() -> None:

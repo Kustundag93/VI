@@ -6,16 +6,12 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
-from pathlib import Path
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
-from vi.api.prices import get_latest_price                   # noqa: E402
-from vi.api.sector import get_sector_wacc                    # noqa: E402
-from vi.db.connection import connect                         # noqa: E402
+from vi.api import get_latest_price                   # noqa: E402
+from vi.api import get_sector_wacc                    # noqa: E402
+from vi.db import connect                         # noqa: E402
 from vi.valuation import (                                   # noqa: E402
     DCFAssumptions, MOAT_CAP_YEARS,
     build_valuation_triangle, compute_dcf, compute_liquidation_floor,
@@ -71,6 +67,7 @@ def main() -> int:
                     cap_years=MOAT_CAP_YEARS[args.moat],
                     terminal_growth=terminal, wacc=wacc,
                     net_debt=net_debt, diluted_shares=shares,
+                    moat_tier=args.moat,   # Ders 3: WACC discount
                 ))
 
         # Relative

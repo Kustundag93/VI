@@ -17,17 +17,15 @@ import html
 import logging
 import os
 import subprocess
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
 from vi.config import DATA_DIR                              # noqa: E402
 from vi.config.thresholds import DEFAULT_DECISION            # noqa: E402
-from vi.db.connection import connect                        # noqa: E402
+from vi.db import connect                        # noqa: E402
 from vi.format import fmt_money as _fmt_money                # noqa: E402
 from vi.format import fmt_pct                                # noqa: E402
 from vi.monitoring.weekly import run_weekly_monitoring       # noqa: E402
@@ -459,6 +457,55 @@ def _rf_signal(rf: int | None) -> str:
     return "neg"
 
 
+def _fetch_compounder_signals(conn, tickers: list[str]) -> dict[str, float]:
+    """{ticker: compounder_signal_code} — en son incremental_roic_signal değeri.
+
+    vi.metrics.runner encode:
+      2.0 = capital_returning, 1.0 = capital_light, 0.0 = normal, -1.0 = shrinking.
+    Dict'te yer almayan ticker → henüz hesaplanmamış.
+    """
+    if not tickers:
+        return {}
+    placeholders = ",".join("?" * len(tickers))
+    rows = conn.execute(
+        f"""SELECT ticker, value FROM company_metrics
+            WHERE metric_name = 'incremental_roic_signal'
+              AND ticker IN ({placeholders})
+              AND (ticker, fiscal_year) IN (
+                  SELECT ticker, MAX(fiscal_year) FROM company_metrics
+                  WHERE metric_name = 'incremental_roic_signal'
+                    AND ticker IN ({placeholders})
+                  GROUP BY ticker
+              )""",
+        list(tickers) + list(tickers),
+    ).fetchall()
+    return {r["ticker"]: float(r["value"]) for r in rows if r["value"] is not None}
+
+
+def _compounder_badge(signal: Optional[float]) -> str:
+    """Sinyal kodu → HTML rozet. Normal/None ise boş string."""
+    if signal == 2.0:
+        return ('<span style="display:inline-block;padding:2px 8px;margin-left:6px;'
+                'background:#fef3c7;color:#92400e;border-radius:4px;'
+                'font-size:11px;font-weight:600;" '
+                'title="Capital-Returning Compounder: şirket sermayeyi iade ediyor '
+                've kâr hala artıyor — Buffett sınıfı">⭐⭐ Capital-Returning</span>')
+    if signal == 1.5:
+        return ('<span style="display:inline-block;padding:2px 8px;margin-left:6px;'
+                'background:#ddd6fe;color:#5b21b6;border-radius:4px;'
+                'font-size:11px;font-weight:600;" '
+                'title="Reinvestment Compounder: şirket büyük capex yatırımı '
+                'yapıyor ama her ek dolar %15+ getiri üretiyor (MSFT/AMZN tipi)">'
+                '⭐ Reinvestment</span>')
+    if signal == 1.0:
+        return ('<span style="display:inline-block;padding:2px 8px;margin-left:6px;'
+                'background:#dbeafe;color:#1e40af;border-radius:4px;'
+                'font-size:11px;font-weight:600;" '
+                'title="Capital-Light Compounder: şirket büyümek için yeni '
+                'sermayeye muhtaç değil (See\'s Candies tipi)">⭐ Capital-Light</span>')
+    return ""
+
+
 def _fetch_names(conn, tickers: list[str]) -> dict[str, str]:
     """Ticker → şirket adı sözlüğü. Toplu lookup."""
     if not tickers:
@@ -769,13 +816,16 @@ def _render_monitoring(mon_report, name_map: dict[str, str]) -> str:
 # =============================================================================
 # Strong candidates — rich cards
 # =============================================================================
-def _render_candidate_card(c, name_map: dict[str, str]) -> str:
+def _render_candidate_card(
+    c, name_map: dict[str, str], compounder_map: dict[str, float],
+) -> str:
     """Strong bucket aday kartı — detaylı metrikler + CLI action."""
     name = name_map.get(c.ticker, "")
     mos = c.mos_vs_triangle_median
     mos_str = fmt_pct(mos, signed=False) if mos is not None else "—"
     pi = c.piotroski_fscore
     rf = c.red_flag_count
+    badge = _compounder_badge(compounder_map.get(c.ticker))
 
     return f"""
     <div class="candidate">
@@ -784,7 +834,7 @@ def _render_candidate_card(c, name_map: dict[str, str]) -> str:
           <span class="cand-ticker">{html.escape(c.ticker)}</span>
         </div>
         <div class="cand-info">
-          <div class="cand-name">{html.escape(name)}</div>
+          <div class="cand-name">{html.escape(name)}{badge}</div>
           <div class="cand-sector">{html.escape(c.sector or "—")}</div>
         </div>
       </div>
@@ -809,7 +859,9 @@ def _render_candidate_card(c, name_map: dict[str, str]) -> str:
     </div>"""
 
 
-def _render_strong_section(report, name_map: dict[str, str]) -> str:
+def _render_strong_section(
+    report, name_map: dict[str, str], compounder_map: dict[str, float],
+) -> str:
     """Strong bucket — kart listesi + lede."""
     strong = [c for c in report.candidates if _categorize_candidate(c) == "strong"]
 
@@ -821,7 +873,7 @@ def _render_strong_section(report, name_map: dict[str, str]) -> str:
       listesine bak ya da pas geç. <i>Cash bir pozisyondur.</i></p>
     </div>"""
 
-    cards = "".join(_render_candidate_card(c, name_map) for c in strong)
+    cards = "".join(_render_candidate_card(c, name_map, compounder_map) for c in strong)
     lede = (
         f'<p style="font-size:14px;color:#4a5568;margin-bottom:14px;line-height:1.65;">'
         f'Aşağıdaki <b>{len(strong)}</b> şirket sweet spot\'ta: iskonto <b>%10–45</b>, '
@@ -834,16 +886,19 @@ def _render_strong_section(report, name_map: dict[str, str]) -> str:
 # =============================================================================
 # Watchlist (Radar + Caution) — compact tables
 # =============================================================================
-def _render_watchlist_row(c, name_map: dict[str, str]) -> str:
+def _render_watchlist_row(
+    c, name_map: dict[str, str], compounder_map: dict[str, float],
+) -> str:
     name = name_map.get(c.ticker, "")
     mos = c.mos_vs_triangle_median
     mos_str = fmt_pct(mos) if mos is not None else "—"
     pi = c.piotroski_fscore if c.piotroski_fscore is not None else "—"
     rf = c.red_flag_count if c.red_flag_count is not None else "—"
+    badge = _compounder_badge(compounder_map.get(c.ticker))
     return f"""
       <tr>
         <td class="t-ticker">{html.escape(c.ticker)}</td>
-        <td class="t-name">{html.escape(name)}</td>
+        <td class="t-name">{html.escape(name)}{badge}</td>
         <td class="t-sector">{html.escape(c.sector or "—")}</td>
         <td class="t-num {_mos_signal(mos)}">{mos_str}</td>
         <td class="t-num">{pi}/9</td>
@@ -853,7 +908,7 @@ def _render_watchlist_row(c, name_map: dict[str, str]) -> str:
 
 def _render_watchlist_card(
     title: str, items: list, variant: str, subtitle: str,
-    name_map: dict[str, str],
+    name_map: dict[str, str], compounder_map: dict[str, float],
 ) -> str:
     """Radar veya Caution bucket için kompakt tablo kartı."""
     if not items:
@@ -864,7 +919,7 @@ def _render_watchlist_card(
       <div class="sub" style="font-style:italic;color:#8a8f85;">Bu hafta bu kategoride aday yok.</div>
     </div>"""
 
-    rows = "".join(_render_watchlist_row(c, name_map) for c in items)
+    rows = "".join(_render_watchlist_row(c, name_map, compounder_map) for c in items)
     return f"""
     <div class="watchlist-card {variant}">
       <div class="head">
@@ -889,7 +944,9 @@ def _render_watchlist_card(
     </div>"""
 
 
-def _render_watchlist_section(report, name_map: dict[str, str]) -> str:
+def _render_watchlist_section(
+    report, name_map: dict[str, str], compounder_map: dict[str, float],
+) -> str:
     radar = [c for c in report.candidates if _categorize_candidate(c) == "radar"]
     caution = [c for c in report.candidates if _categorize_candidate(c) == "caution"]
 
@@ -901,14 +958,14 @@ def _render_watchlist_section(report, name_map: dict[str, str]) -> str:
             "Radar", radar, "radar",
             "Pozitif sinyal var ama sweet spot'un dışında — iskonto dar, sağlık "
             "orta (5–6) veya ikincil sinyaller zayıf. Takibe al, öncelik sonra.",
-            name_map,
+            name_map, compounder_map,
         )
         + _render_watchlist_card(
             "Ucuz ama riskli", caution, "caution",
             "Fiyat cazip görünüyor ama değer tuzağı ihtimali yüksek: risk bayrağı "
             "taşıyor ya da %50+ iskonto (çoğunlukla DCF varsayımının fazla iyimser "
             "olduğu sinyali — piyasa aptal değil).",
-            name_map,
+            name_map, compounder_map,
         )
     )
 
@@ -996,6 +1053,7 @@ def main() -> int:
         for bucket in (mon_report.critical, mon_report.warnings, mon_report.infos):
             all_tickers.update(f.ticker for f in bucket)
         name_map = _fetch_names(conn, sorted(all_tickers))
+        compounder_map = _fetch_compounder_signals(conn, sorted(all_tickers))
     finally:
         conn.close()
 
@@ -1009,8 +1067,8 @@ def main() -> int:
     freshness_html = _render_freshness(freshness)
     banner_html = _render_banner(report, n_strong, n_radar, n_caution, mon_report)
     monitoring_html = _render_monitoring(mon_report, name_map)
-    strong_html = _render_strong_section(report, name_map)
-    watchlist_html = _render_watchlist_section(report, name_map)
+    strong_html = _render_strong_section(report, name_map, compounder_map)
+    watchlist_html = _render_watchlist_section(report, name_map, compounder_map)
     methodology_html = _render_methodology()
 
     # Bölüm başlıkları — sadece content varsa görünür
@@ -1082,13 +1140,6 @@ def main() -> int:
             log.info("Email gönderildi: %s", subject)
         except Exception as e:      # noqa: BLE001
             log.warning("Email gönderimi başarısız: %s", e)
-
-    # Cache Layer 1 candidates for reuse (deep_dive_email, portfolio_manager)
-    try:
-        from vi.pipeline.layer1_cache import dump_cache
-        dump_cache(list(report.candidates), DATA_DIR, as_of=now)
-    except Exception as e:
-        log.warning(f"Cache dump failed (non-critical): {e}")
 
     if not args.no_open:
         try:

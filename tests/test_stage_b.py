@@ -384,3 +384,110 @@ def test_run_stage_b_records_dimension_scores():
     assert non_none, "en az bir boyut skoru yazılmalı"
     assert all(0 <= v <= 1 for v in non_none)
     assert row["composite_score"] is not None
+
+
+# ---- Compounder signal bonus (Stage 3) ----
+
+def _seed_kalite_only(conn, ticker, *, roic_5y=0.15, roc=0.25):
+    """Stage B için minimum kalite seed'i — sadece kalite dimension doldurulur."""
+    for y in (2019, 2020, 2021, 2022, 2023):
+        _seed_metric(conn, ticker, y, "roic_classical", roic_5y)
+    _seed_metric(conn, ticker, 2023, "roc_greenblatt", roc)
+
+
+def _seed_kalite_universe(conn):
+    """Percentile ranking için 5-ticker bir dağılım: LOW..TOP her biri farklı seviye."""
+    levels = [
+        ("LOW", 0.05, 0.10),
+        ("MID1", 0.10, 0.15),
+        ("MID2", 0.15, 0.25),     # Test subject — bonus uygulanacak
+        ("HIGH", 0.20, 0.35),
+        ("TOP", 0.25, 0.45),
+    ]
+    for t, roic, roc in levels:
+        _seed_kalite_only(conn, t, roic_5y=roic, roc=roc)
+    return [t for t, _, _ in levels]
+
+
+def test_compounder_bonus_capital_returning_boosts_kalite():
+    """capital_returning_compounder (signal=2.0) kalite'ye +0.10 ekler."""
+    conn = _temp_db()
+    tickers = _seed_kalite_universe(conn)
+    # Control run: hiç sinyal yok
+    conn.commit()
+    r_before = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    mid2_before = next(r for r in r_before if r.ticker == "MID2").kalite.score
+
+    # Sadece MID2'ye capital-returning signal ekle
+    _seed_metric(conn, "MID2", 2023, "incremental_roic_signal", 2.0)
+    conn.commit()
+    r_after = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    mid2_after = next(r for r in r_after if r.ticker == "MID2").kalite.score
+
+    assert mid2_before is not None and mid2_after is not None
+    # Bonus +0.10 — clamp tetiklenmediği sürece fark tam
+    expected = min(1.0, mid2_before + 0.10)
+    assert mid2_after == pytest.approx(expected, abs=0.001)
+
+
+def test_compounder_bonus_light_vs_returning_vs_normal():
+    """returning (+0.10) > light (+0.05) > normal (0) ordering."""
+    conn = _temp_db()
+    tickers = _seed_kalite_universe(conn)
+    # Baseline
+    conn.commit()
+    r_base = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    base_kalite = {r.ticker: r.kalite.score for r in r_base}
+
+    # Aynı baseline ticker'ına 2 farklı signal test
+    _seed_metric(conn, "MID1", 2023, "incremental_roic_signal", 1.0)  # light
+    _seed_metric(conn, "MID2", 2023, "incremental_roic_signal", 2.0)  # returning
+    conn.commit()
+    r_after = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    after_k = {r.ticker: r.kalite.score for r in r_after}
+
+    # MID1 +0.05, MID2 +0.10, HIGH unchanged
+    assert after_k["MID1"] - base_kalite["MID1"] == pytest.approx(0.05, abs=0.001)
+    assert after_k["MID2"] - base_kalite["MID2"] == pytest.approx(0.10, abs=0.001)
+    assert after_k["HIGH"] == pytest.approx(base_kalite["HIGH"], abs=0.001)
+
+
+def test_compounder_bonus_shrinking_penalty():
+    """shrinking_unprofitable (signal=-1.0) kalite'den -0.05 düşer."""
+    conn = _temp_db()
+    tickers = _seed_kalite_universe(conn)
+    conn.commit()
+    r_base = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    base = next(r for r in r_base if r.ticker == "MID2").kalite.score
+
+    _seed_metric(conn, "MID2", 2023, "incremental_roic_signal", -1.0)
+    conn.commit()
+    r_after = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    after = next(r for r in r_after if r.ticker == "MID2").kalite.score
+
+    expected = max(0.0, base - 0.05)
+    assert after == pytest.approx(expected, abs=0.001)
+
+
+def test_compounder_bonus_clamped_to_01():
+    """Kalite 1.0'a yakınsa bonus clamp'lenir, taşmaz."""
+    conn = _temp_db()
+    tickers = _seed_kalite_universe(conn)
+    _seed_metric(conn, "TOP", 2023, "incremental_roic_signal", 2.0)  # zaten en üstte
+    conn.commit()
+    results = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    top = next(r for r in results if r.ticker == "TOP").kalite.score
+    assert 0.0 <= top <= 1.0
+
+
+def test_compounder_bonus_no_signal_unchanged():
+    """Sinyal yoksa kalite skoru değişmez (backward compat)."""
+    conn = _temp_db()
+    tickers = _seed_kalite_universe(conn)
+    conn.commit()
+    results = compute_stage_b_scores(conn, tickers, sector_stratified=False)
+    mid2 = next(r for r in results if r.ticker == "MID2")
+    # Sinyalsiz — kalite normal hesap
+    assert mid2.kalite.score is not None
+    # compounder_signal metric_values'a eklenmemeli
+    assert "compounder_signal" not in mid2.kalite.metric_values

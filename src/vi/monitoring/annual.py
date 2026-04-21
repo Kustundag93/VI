@@ -20,10 +20,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from vi.api.prices import get_latest_price
+from vi.api import get_latest_price
 from vi.monitoring.weekly import run_weekly_monitoring
 from vi.portfolio.persistence import get_open_positions
-from vi.thesis.persistence import get_thesis
+from vi.thesis import get_thesis
 
 
 STALENESS_THRESHOLD_DAYS: int = 365

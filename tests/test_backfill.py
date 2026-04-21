@@ -35,10 +35,11 @@ def test_all_skip_returns_skipped_steps():
     conn = _temp_db()
     config = BackfillConfig(
         skip_universe=True, skip_companyfacts=True, skip_prices=True,
-        skip_metrics=True, skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
+        skip_splits=True, skip_betas=True, skip_metrics=True,
+        skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
     )
     report = run_full_backfill(conn, config)
-    assert len(report.steps) == 7
+    assert len(report.steps) == 9
     assert all(s.status == "skipped" for s in report.steps)
     assert report.all_successful
 
@@ -46,7 +47,7 @@ def test_all_skip_returns_skipped_steps():
 def test_skipped_step_has_zero_duration():
     conn = _temp_db()
     config = BackfillConfig(skip_universe=True, skip_companyfacts=True,
-                             skip_prices=True, skip_metrics=True,
+                             skip_prices=True, skip_splits=True, skip_betas=True, skip_metrics=True,
                              skip_stage_a=True, skip_stage_b=True, skip_stage_c=True)
     report = run_full_backfill(conn, config)
     for s in report.steps:
@@ -85,6 +86,7 @@ def test_metrics_step_runs_on_existing_data():
     config = BackfillConfig(
         tickers=["AAPL"],
         skip_universe=True, skip_companyfacts=True, skip_prices=True,
+        skip_splits=True, skip_betas=True,   # network call; test ortamı izole
         # Stage A/B/C ran but may have no data to evaluate
     )
     report = run_full_backfill(conn, config)
@@ -169,14 +171,15 @@ def test_progress_callback_invoked_for_each_step():
     conn = _temp_db()
     config = BackfillConfig(
         skip_universe=True, skip_companyfacts=True, skip_prices=True,
-        skip_metrics=True, skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
+        skip_splits=True, skip_betas=True, skip_metrics=True,
+        skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
     )
     calls = []
     def progress(result):
         calls.append(result.name)
     run_full_backfill(conn, config, progress=progress)
     assert calls == [
-        "universe", "companyfacts", "prices", "metrics",
+        "universe", "companyfacts", "prices", "splits", "betas", "metrics",
         "stage_a", "stage_b", "stage_c",
     ]
 
@@ -185,13 +188,14 @@ def test_report_structure():
     conn = _temp_db()
     config = BackfillConfig(
         skip_universe=True, skip_companyfacts=True, skip_prices=True,
-        skip_metrics=True, skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
+        skip_splits=True, skip_betas=True, skip_metrics=True,
+        skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
     )
     report = run_full_backfill(conn, config)
     assert report.started_at
     assert report.finished_at
     assert report.total_duration_sec >= 0
-    assert len(report.steps) == 7
+    assert len(report.steps) == 9
     assert report.all_successful
     assert report.failed_steps == []
 
@@ -207,6 +211,7 @@ def test_tickers_subset_respected_in_metrics_step():
     config = BackfillConfig(
         tickers=["AAPL"],   # only AAPL
         skip_universe=True, skip_companyfacts=True, skip_prices=True,
+        skip_splits=True, skip_betas=True,
         skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
     )
     called = []
@@ -226,7 +231,8 @@ def test_universe_failure_does_not_stop_pipeline():
     conn = _temp_db()
     config = BackfillConfig(
         force_refresh=True,
-        skip_companyfacts=True, skip_prices=True, skip_metrics=True,
+        skip_companyfacts=True, skip_prices=True,
+        skip_splits=True, skip_betas=True, skip_metrics=True,
         skip_stage_a=True, skip_stage_b=True, skip_stage_c=True,
     )
     with patch(
@@ -239,4 +245,4 @@ def test_universe_failure_does_not_stop_pipeline():
     assert uni.status == "failed"
     assert "network down" in (uni.error or "")
     # Remaining steps still executed (all skipped per config)
-    assert len(report.steps) == 7
+    assert len(report.steps) == 9

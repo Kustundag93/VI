@@ -49,13 +49,17 @@ def compute_greenblatt_roc(
 ) -> Optional[GreenblattResult]:
     required = (
         "ebit", "current_assets", "cash_and_equivalents",
-        "current_liabilities", "short_term_debt", "ppe_net",
+        "current_liabilities", "ppe_net",
     )
     if not all(k in data_t for k in required):
         return None
 
+    # short_term_debt opsiyonel: tag resolver 6 fallback dener; hiçbiri yoksa
+    # şirketin ST borcu yok kabul ederiz (ABNB, hasaslat tech vb. için normal).
+    std = data_t.get("short_term_debt", 0.0)
+
     nwc_ca = data_t["current_assets"] - data_t["cash_and_equivalents"]
-    nwc_cl = data_t["current_liabilities"] - data_t["short_term_debt"]
+    nwc_cl = data_t["current_liabilities"] - std
     nwc = nwc_ca - nwc_cl
     net_fixed = data_t["ppe_net"]
 
@@ -105,16 +109,15 @@ def trailing_effective_tax_rate(
 # ---------- Klasik ROIC ---------------------------------------------------
 
 def _invested_capital(data_y: dict[str, float]) -> Optional[float]:
-    required = (
-        "total_equity", "long_term_debt", "short_term_debt",
-        "cash_and_equivalents",
-    )
+    # Zorunlu: equity + LT debt + cash; short_term_debt opsiyonel (yoksa 0).
+    required = ("total_equity", "long_term_debt", "cash_and_equivalents")
     if not all(k in data_y for k in required):
         return None
+    std = data_y.get("short_term_debt", 0.0)
     return (
         data_y["total_equity"]
         + data_y["long_term_debt"]
-        + data_y["short_term_debt"]
+        + std
         - data_y["cash_and_equivalents"]
     )
 

@@ -85,24 +85,7 @@ $taskDef = @(
         Args     = "--email --no-open"
         Schedule = "/SC WEEKLY /D MON /ST 09:15"
         Descr    = "Pazartesi 09:15: haftalik Layer 1 tarama raporunu email ile gonder"
-    },
-    @{
-        Name     = "VI_DeepDive"
-        Script   = (Join-Path $ProjectRoot "scripts\deep_dive_email.py")
-        Args     = ""
-        Schedule = "/SC WEEKLY /D MON /ST 09:30"
-        Descr    = "Pazartesi 09:30: quality-gate'i gecen adaylar icin Claude headless thesis analizi + email"
-    },
-    @{
-        Name     = "VI_Propose"
-        Script   = (Join-Path $ProjectRoot "scripts\propose_positions.py")
-        Args     = ""
-        Schedule = "/SC WEEKLY /D MON /ST 09:45"
-        Descr    = "Pazartesi 09:45: otonom pozisyon onerisi + onay emaili (EVET/HAYIR reply bekle)"
     }
-    # NOT: ApprovalCheck scheduler olarak kaldirildi — kullanici reply sonrasi
-    # Claude Code oturumunda manuel tetikler:
-    #   python scripts/check_inbox_approvals.py --live
 )
 
 function Test-Paths {

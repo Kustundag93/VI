@@ -7,8 +7,15 @@ birini karşılamayan şirket otomatik elenir, skorlama yapılmaz:
   2. Son 3 yılda tam finansal raporlama (Piotroski hesaplanabiliyor)
   3. Piotroski F-Score ≥ 5
   4. ROIC > WACC son 3 yıl
-  5. CFO/Net Income 3-yıl ortalama (ratio of sums) ≥ 0.85
-  6. Son 2 yılda (restatement OR auditor change) AND CFO departure kombinasyonu yok
+
+Not (2026-04-20): CFO/NI 3-yıl ≥ 0.85 kriteri Stage A'dan kaldırıldı —
+Stage C anti-trap `cfo_ni_min` ile duplicate kontrol. Cyclical trough
+şirketlerini (3-yıl toplam NI negatif) erken elemek yerine Stage B/C'ye
+bırakıyoruz; earnings quality son-katman gate'te yakalanır.
+
+Not (2026-04-21): Restatement + auditor change kombinasyonu Stage A
+filter'ından kaldırıldı. Bu sinyaller Stage C `count_red_flags()` içinde
+kullanılmaya devam eder; Stage A'da erken eleme yapmıyoruz.
 
 Damodaran mevcut değilse WACC için fallback kullanılır ve warning eklenir.
 """
@@ -21,28 +28,32 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from vi.api.companies import get_active_tickers, get_company_info
-from vi.api.events import (
-    has_auditor_change_since, has_cfo_departure_since, has_restatement_since,
-)
-from vi.api.fundamentals import get_fundamental
-from vi.api.metrics import (
+from vi.api import get_active_tickers, get_company_info
+from vi.api import get_fundamental
+from vi.api import (
     get_piotroski_fscore, get_roic_classical,
 )
-from vi.api.sector import get_sector_wacc
+from vi.api import get_sector_wacc
+from vi.config.thresholds import DEFAULT_STAGE_A
+from vi.data_quality import compute_completeness
 
 log = logging.getLogger(__name__)
 
-# Spec Part III
-EXCLUDED_SECTORS: tuple[str, ...] = ("Financials", "Utilities", "Real Estate")
-MIN_PIOTROSKI: int = 5
-MIN_CFO_NI_RATIO: float = 0.85
-ROIC_LOOKBACK_YEARS: int = 3
-EVENT_WINDOW_YEARS: int = 2
+# Tüm sabitler `vi.config.thresholds.DEFAULT_STAGE_A`'dan re-export (backward-compat).
+EXCLUDED_SECTORS: tuple[str, ...] = DEFAULT_STAGE_A.excluded_sectors
+MIN_PIOTROSKI: int = DEFAULT_STAGE_A.min_piotroski
+MIN_CFO_NI_RATIO: float = DEFAULT_STAGE_A.min_cfo_ni_ratio
+ROIC_LOOKBACK_YEARS: int = DEFAULT_STAGE_A.roic_lookback_years
+EVENT_WINDOW_YEARS: int = DEFAULT_STAGE_A.event_window_years
+DEFAULT_WACC_FALLBACK: float = DEFAULT_STAGE_A.fallback_wacc
+SECTOR_ROIC_SPREAD: dict[str, float] = DEFAULT_STAGE_A.sector_roic_spread
 
-# Damodaran eksikse: agent'a açık şekilde işaret eden fallback.
-# (Sağlıklı sektör WACC'larının büyük kısmı 7-11% arasında; 10% konservatif.)
-DEFAULT_WACC_FALLBACK: float = 0.10
+
+def _get_roic_threshold(sector: Optional[str]) -> float:
+    """Sector-based ROIC > (WACC + spread) threshold."""
+    if sector is None:
+        return 0.00  # Default: ROIC > WACC
+    return SECTOR_ROIC_SPREAD.get(sector, 0.00)
 
 
 @dataclass
@@ -51,6 +62,7 @@ class StageAResult:
     evaluation_date: str            # ISO yyyy-mm-dd
     evaluation_year: Optional[int]  # latest FY kullanıldı
     passed: bool
+    status: str = "fail"            # 'pass' | 'fail' | 'awaiting_data'
     reasons_failed: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     piotroski_fscore: Optional[int] = None
@@ -98,8 +110,14 @@ def evaluate_ticker(
     *,
     fallback_wacc: float = DEFAULT_WACC_FALLBACK,
     now: Optional[datetime] = None,
+    enforce_data_gate: bool = True,
 ) -> StageAResult:
-    """Tek bir ticker için Stage A hard filter sonucu."""
+    """Tek bir ticker için Stage A hard filter sonucu.
+
+    enforce_data_gate=True (varsayılan): önce Data Quality Gate kontrol edilir.
+    Veri eksikse ticker 'awaiting_data' statüsüyle döner; filter kriterleri
+    çalıştırılmaz (eksik datayla eksik işlem yapmıyoruz — mimari prensip).
+    """
     ticker = ticker.upper()
     today = (now or datetime.now(timezone.utc)).date()
     result = StageAResult(
@@ -107,9 +125,10 @@ def evaluate_ticker(
         evaluation_date=today.isoformat(),
         evaluation_year=None,
         passed=False,
+        status="fail",
     )
 
-    # Filter 1: Sector check
+    # Filter 1: Sector check (gate'ten önce; sector_excluded data eksikliği değil)
     info = get_company_info(conn, ticker)
     if info is None:
         result.reasons_failed.append("company_not_found")
@@ -120,6 +139,16 @@ def evaluate_ticker(
     if info.gics_sector in EXCLUDED_SECTORS:
         result.reasons_failed.append(f"sector_excluded:{info.gics_sector}")
         return result
+
+    # Data Quality Gate: sektör uygun; veri tam mı?
+    if enforce_data_gate:
+        completeness = compute_completeness(conn, ticker, "stage_a", now=now)
+        if completeness.status != "ready":
+            result.status = "awaiting_data"
+            result.reasons_failed.append("awaiting_data")
+            result.reasons_failed.extend(completeness.missing_fields)
+            result.warnings.extend(completeness.warnings)
+            return result
 
     # Filter 2 (implicit via Piotroski): latest FY with metrics
     t = _latest_metric_year(conn, ticker)
@@ -136,7 +165,7 @@ def evaluate_ticker(
     elif fscore < MIN_PIOTROSKI:
         result.reasons_failed.append(f"piotroski_below_min:{fscore}<{MIN_PIOTROSKI}")
 
-    # Filter 4: ROIC > WACC for last 3 years
+    # Filter 4: ROIC > WACC + sector_spread for last 3 years
     wacc = get_sector_wacc(conn, ticker)
     if wacc is None:
         wacc = fallback_wacc
@@ -144,56 +173,48 @@ def evaluate_ticker(
         result.warnings.append(f"wacc_fallback:{fallback_wacc}")
     result.wacc = wacc
 
+    # Sector-stratified ROIC threshold
+    roic_spread = _get_roic_threshold(info.gics_sector)
+    roic_threshold = wacc + roic_spread
+
     lookback_years = [t, t - 1, t - 2]
     for y in lookback_years:
         roic = get_roic_classical(conn, ticker, y)
         result.roic_by_year[y] = roic
         if roic is None:
             result.reasons_failed.append(f"roic_missing:{y}")
-        elif roic <= wacc:
-            result.reasons_failed.append(f"roic_below_wacc:{y}:{roic:.3f}<={wacc:.3f}")
+        elif roic <= roic_threshold:
+            result.reasons_failed.append(
+                f"roic_below_threshold:{y}:{roic:.3f}<={roic_threshold:.3f}"
+                f"(wacc={wacc:.3f}+spread={roic_spread:.3f})"
+            )
 
-    # Filter 5: CFO/NI 3-yr ratio of sums >= 0.85
-    ratio = _cfo_ni_ratio_3y(conn, ticker, lookback_years)
-    result.cfo_ni_ratio_3y = ratio
-    if ratio is None:
-        result.reasons_failed.append("cfo_ni_unevaluable")
-    elif ratio < MIN_CFO_NI_RATIO:
-        result.reasons_failed.append(f"cfo_ni_below:{ratio:.2f}<{MIN_CFO_NI_RATIO}")
+    # CFO/NI kontrolü Stage C'ye taşındı (bkz. modül docstring notu).
+    # Field metric-log için korunuyor — Stage B/C tarafından kullanılır.
+    result.cfo_ni_ratio_3y = _cfo_ni_ratio_3y(conn, ticker, lookback_years)
 
-    # Filter 6: red flag combo
-    restate = has_restatement_since(conn, ticker, years=EVENT_WINDOW_YEARS, now=now)
-    auditor = has_auditor_change_since(conn, ticker, years=EVENT_WINDOW_YEARS, now=now)
-    cfo_dep = has_cfo_departure_since(conn, ticker, years=EVENT_WINDOW_YEARS, now=now)
-    red_combo = (restate or auditor) and cfo_dep
-    result.has_red_flag_combo = red_combo
-    if red_combo:
-        reason_parts = []
-        if restate:
-            reason_parts.append("restatement")
-        if auditor:
-            reason_parts.append("auditor_change")
-        if cfo_dep:
-            reason_parts.append("cfo_departure")
-        result.reasons_failed.append("red_flag_combo:" + "+".join(reason_parts))
+    # Red flag (restatement/auditor) kontrolü Stage C'ye taşındı
+    # (bkz. modül docstring 2026-04-21 notu). has_red_flag_combo field'ı
+    # downstream upsert/tests uyumluluğu için False default'ta kalır.
 
     result.passed = len(result.reasons_failed) == 0
+    result.status = "pass" if result.passed else "fail"
     return result
 
 
 def _upsert_result(conn: sqlite3.Connection, r: StageAResult) -> None:
     conn.execute(
         """INSERT OR REPLACE INTO stage_a_results
-            (ticker, evaluation_date, evaluation_year, passed,
+            (ticker, evaluation_date, evaluation_year, passed, status,
              reasons_failed, warnings,
              piotroski_fscore,
              roic_t, roic_tm1, roic_tm2,
              wacc, wacc_source,
              cfo_ni_ratio_3y, has_red_flag_combo)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             r.ticker, r.evaluation_date, r.evaluation_year,
-            1 if r.passed else 0,
+            1 if r.passed else 0, r.status,
             json.dumps(r.reasons_failed),
             json.dumps(r.warnings),
             r.piotroski_fscore,
@@ -214,18 +235,25 @@ def run_stage_a(
     fallback_wacc: float = DEFAULT_WACC_FALLBACK,
     now: Optional[datetime] = None,
     persist: bool = True,
+    enforce_data_gate: bool = True,
 ) -> list[StageAResult]:
     """Tüm aktif universe (veya verilen ticker listesi) için Stage A çalıştırır.
 
     tickers None → aktif companies'ten, excluded sector hariç.
     persist=True → sonuçları stage_a_results'a yazar.
+    enforce_data_gate=True (varsayılan) → veri eksik ticker'lar 'awaiting_data'
+    statüsüne düşer; filter kriterleri çalıştırılmaz.
     """
     if tickers is None:
         tickers = get_active_tickers(conn, exclude_sectors=list(EXCLUDED_SECTORS))
 
     results: list[StageAResult] = []
     for ticker in tickers:
-        r = evaluate_ticker(conn, ticker, fallback_wacc=fallback_wacc, now=now)
+        r = evaluate_ticker(
+            conn, ticker,
+            fallback_wacc=fallback_wacc, now=now,
+            enforce_data_gate=enforce_data_gate,
+        )
         results.append(r)
         if persist:
             _upsert_result(conn, r)

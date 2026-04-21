@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-from vi.kelly.sizing import suggest_position_size
+from vi.kelly import suggest_position_size
 from vi.portfolio.state import get_portfolio_state
-from vi.thesis.persistence import get_thesis
+from vi.thesis import get_thesis
 
 
 # Spec Layer 4b: mevcut vs ideal Kelly > %3 → rebalance

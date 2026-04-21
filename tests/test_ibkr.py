@@ -11,7 +11,7 @@ from vi.broker import (
     DEFAULT_LIVE_PORT_TWS, DEFAULT_PAPER_PORT_GATEWAY, DEFAULT_PAPER_PORT_TWS,
     IBKRClient, IBKRConfig, OrderResult, place_market_order_audited,
 )
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 
 
 # ---- Config ----

@@ -25,28 +25,34 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-from vi.api.fundamentals import get_concept_series, get_fundamental
-from vi.api.metrics import get_metric, get_metric_series
-from vi.api.prices import get_latest_price
-from vi.moat.evidence import (
+from vi.api import get_concept_series, get_fundamental
+from vi.api import get_metric, get_metric_series
+from vi.api import get_latest_price
+from vi.config.thresholds import DEFAULT_STAGE_B
+from vi.moat import (
     get_gross_margin_stability, get_share_count_change,
 )
 
 
-# Spec ağırlıkları (toplam 1.0)
-DIMENSION_WEIGHTS: dict[str, float] = {
-    "ucuzluk": 0.25,
-    "kalite": 0.25,
-    "finansal_saglik": 0.20,
-    "momentum": 0.15,
-    "anti_trap": 0.15,
+# Tüm sabitler `vi.config.thresholds.DEFAULT_STAGE_B`'den re-export (backward-compat).
+DIMENSION_WEIGHTS: dict[str, float] = DEFAULT_STAGE_B.dimension_weights
+_INVERT_METRICS: frozenset[str] = DEFAULT_STAGE_B.invert_metrics
+DEFAULT_MIN_SECTOR_SIZE: int = DEFAULT_STAGE_B.min_sector_size
+
+# Compounder signal additive bonus (kalite boyutu üstüne eklenir).
+# vi.metrics.runner'da encoded value:
+#   2.0 = capital_returning (AAPL tipi — IC↓ & NOPAT↑)
+#   1.0 = capital_light    (V, MA tipi — IC çok az artıyor)
+#   0.0 = normal          (çoğu şirket)
+#  -1.0 = shrinking_unprofitable
+# Bonus yalnızca kalite skorunu etkiler; ucuzluk/sağlık/momentum/anti-trap dokunulmaz.
+_COMPOUNDER_BONUS: dict[float, float] = {
+    2.0: +0.10,   # capital_returning: "Buffett sınıfı" — belirgin bonus
+    1.5: +0.08,   # reinvestment_compounder: MSFT/AMZN tipi (Ders 7/7.3)
+    1.0: +0.05,   # capital_light:    "See's Candies tipi" — hafif bonus
+    0.0:  0.00,   # normal:           nötr
+   -1.0: -0.05,   # shrinking:        hafif penalty
 }
-
-# Metrik yönleri: True = lower is better (invert percentile)
-_INVERT_METRICS: frozenset[str] = frozenset({"net_debt_to_ebitda"})
-
-# Sector stratification için minimum peer sayısı; altında universe fallback
-DEFAULT_MIN_SECTOR_SIZE: int = 5
 
 
 @dataclass(frozen=True)
@@ -252,6 +258,27 @@ def _share_discipline_score(conn, ticker) -> Optional[float]:
     return 1.0 - (clamped + 0.05) / 0.10
 
 
+def _compounder_signal(conn: sqlite3.Connection, ticker: str) -> Optional[float]:
+    """company_metrics'teki en son incremental_roic_signal değerini oku.
+
+    Döner:
+      2.0 = capital_returning
+      1.0 = capital_light
+      0.0 = normal
+     -1.0 = shrinking_unprofitable
+     None = henüz hesaplanmamış (metrics runner çalışmamış)
+    """
+    row = conn.execute(
+        """SELECT value FROM company_metrics
+           WHERE ticker = ? AND metric_name = 'incremental_roic_signal'
+           ORDER BY fiscal_year DESC LIMIT 1""",
+        (ticker,),
+    ).fetchone()
+    if row is None or row[0] is None:
+        return None
+    return float(row[0])
+
+
 # --- Dimension compiler --------------------------------------------------
 
 def _compute_raw_metrics(conn, ticker) -> dict[str, dict[str, Optional[float]]]:
@@ -390,6 +417,19 @@ def compute_stage_b_scores(
 
             valid_pcts = [p for p in percentiles.values() if p is not None]
             dim_score = statistics.mean(valid_pcts) if valid_pcts else None
+
+            # Kalite boyutuna compounder signal additive bonus.
+            # Bu average'a dahil DEĞİL — separate additive (capital-light şirket
+            # zaten yüksek ROIC'li olabilir, average'la karıştırmak yerine bonus
+            # olarak eklenir ve 0-1 aralığında clamp'lenir).
+            if dim_name == "kalite" and dim_score is not None:
+                signal = _compounder_signal(conn, ticker)
+                if signal is not None:
+                    bonus = _COMPOUNDER_BONUS.get(signal, 0.0)
+                    dim_score = max(0.0, min(1.0, dim_score + bonus))
+                    # Metrik listesinde görünürlük için audit trail'e ekle
+                    metrics = {**metrics, "compounder_signal": signal}
+                    percentiles = {**percentiles, "compounder_signal": None}
 
             dim_scores[dim_name] = DimensionScore(
                 name=dim_name,

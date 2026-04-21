@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
 
-from vi.api.prices import get_latest_price
+from vi.api import get_latest_price
 from vi.portfolio.persistence import _row_to_position
 from vi.portfolio.schema import (
     DEFAULT_STARTING_CAPITAL, MAG7_TICKERS,

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from vi.db.schema import (
+from vi.db import (
     SCHEMA_SQL, _column_exists, apply_migrations, apply_schema,
 )
 

@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m pytest tests/test_config_thresholds.py -xvs)",
+      "Bash(python -m pip install pytest -q)",
+      "Bash(python -m pytest tests/test_config_thresholds.py::test_decision_defaults -xvs)",
+      "Bash(python -m pytest tests/test_config_thresholds.py::test_weekly_report_uses_config -xvs)",
+      "Bash(python scripts/health_check.py)",
+      "Bash(xargs wc *)",
+      "Bash(cloc . --exclude-dir=venv,node_modules,.git,__pycache__,.claude,data,scripts --quiet)",
+      "Bash(python scripts/run_scheduled.py weekly)",
+      "Bash(python scripts/weekly_report.py --email --no-open)",
+      "Bash(sqlite3 data/vi.db \".schema\")",
+      "Bash(python3)",
+      "Bash(python -c ' *)"
+    ]
+  }
+}

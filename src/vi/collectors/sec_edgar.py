@@ -20,7 +20,9 @@ from typing import Iterable, Optional
 import requests
 
 from vi.collectors.rate_limit import RateLimiter
-from vi.collectors.sec_shared import SEC_RATE_LIMITER, make_sec_session
+from vi.collectors.sec_shared import (
+    SEC_RATE_LIMITER, fetch_submissions_cached, make_sec_session,
+)
 from vi.data_quality import collector_run
 from vi.resolver import CONCEPTS, resolve_with_source
 
@@ -132,6 +134,34 @@ def upsert_fundamentals(conn: sqlite3.Connection, ticker: str, rows: list[dict])
 
 
 _VALID_PERIODS_COLLECT: tuple[str, ...] = ("FY", "Q1", "Q2", "Q3")
+_FILING_FORMS_FY = ("10-K", "10-K/A")
+_FILING_FORMS_Q = ("10-Q", "10-Q/A")
+
+
+def _latest_db_filed_date(
+    conn: sqlite3.Connection, ticker: str, period: str,
+) -> Optional[str]:
+    row = conn.execute(
+        "SELECT MAX(filed_date) AS d FROM fundamentals "
+        "WHERE ticker = ? AND fiscal_period = ? AND filed_date IS NOT NULL",
+        (ticker, period),
+    ).fetchone()
+    return row["d"] if row and row["d"] else None
+
+
+def _latest_submission_filing(
+    submissions: dict, forms: Iterable[str],
+) -> Optional[str]:
+    """submissions.json'dan verilen form'lar için en güncel filingDate."""
+    recent = submissions.get("filings", {}).get("recent", {})
+    form_arr = recent.get("form", [])
+    date_arr = recent.get("filingDate", [])
+    form_set = set(forms)
+    best: Optional[str] = None
+    for f, d in zip(form_arr, date_arr):
+        if f in form_set and d and (best is None or d > best):
+            best = d
+    return best
 
 
 def collect_company(
@@ -142,6 +172,7 @@ def collect_company(
     years: Optional[Iterable[int]] = None,
     rate_limiter: RateLimiter = _DEFAULT_RATE_LIMITER,
     periods: Iterable[str] = ("FY",),
+    incremental: bool = False,
 ) -> int:
     """Uçtan uca: fetch → resolve → upsert. Yazılan satır sayısını döner.
 
@@ -149,6 +180,10 @@ def collect_company(
     Çeyreklik (Q1/Q2/Q3) için: periods=('FY', 'Q1', 'Q2', 'Q3').
     Not: Q4 ayrı bir period değil; US GAAP'te Q4 verisi FY ve ilk 3 çeyreğin
     farkıyla türetilir (bu spec kapsamı dışı; mevcut resolver Q4'ü desteklemez).
+
+    incremental=True: ucuz bir submissions.json lookup ile yeni 10-K (ve varsa
+    10-Q) filing olup olmadığına bakar. Yoksa companyfacts fetch'ini atlar
+    (2-5 MB transfer → 0). Weekly job'ta %95+ ticker skip edilir.
     """
     periods = tuple(periods)
     invalid = [p for p in periods if p not in _VALID_PERIODS_COLLECT]
@@ -164,27 +199,80 @@ def collect_company(
     with collector_run(
         conn, "sec_edgar_companyfacts",
         ticker=company.ticker, cik=company.cik, periods=list(periods),
+        incremental=incremental,
     ) as h:
         try:
-            facts = fetch_companyfacts(company.cik, session, rate_limiter=rate_limiter)
-        except FileNotFoundError:
-            h.mark_skipped("companyfacts_404")
-            return 0
+            if incremental and _should_skip_fetch(
+                conn, company, periods, session, rate_limiter,
+            ):
+                h.mark_skipped("no_new_filing")
+                return 0
+
+            try:
+                facts = fetch_companyfacts(
+                    company.cik, session, rate_limiter=rate_limiter,
+                )
+            except FileNotFoundError:
+                h.mark_skipped("companyfacts_404")
+                return 0
+
+            if years is None:
+                current_year = datetime.now(timezone.utc).year
+                years = range(current_year - 10, current_year + 1)
+
+            years_tuple = tuple(years)
+            total = 0
+            for p in periods:
+                rows = extract_fundamentals(facts, years=years_tuple, period=p)
+                total += upsert_fundamentals(conn, company.ticker, rows)
+            h.set_records(total)
+            return total
         finally:
             if owns_session:
                 session.close()
 
-        if years is None:
-            current_year = datetime.now(timezone.utc).year
-            years = range(current_year - 10, current_year + 1)
 
-        years_tuple = tuple(years)
-        total = 0
+def _should_skip_fetch(
+    conn: sqlite3.Connection,
+    company: CompanyRef,
+    periods: tuple[str, ...],
+    session: requests.Session,
+    rate_limiter: RateLimiter,
+) -> bool:
+    """Yeni 10-K (ve gerekirse 10-Q) yoksa True döner → companyfacts atlanır.
+
+    Skip kriteri: her talep edilen period için DB'deki max(filed_date) >=
+    submissions'daki ilgili formun en yeni filingDate'i. Eğer DB'de hiç row
+    yoksa skip edilmez (ilk backfill).
+    """
+    needs_check_quarterly = any(p in ("Q1", "Q2", "Q3") for p in periods)
+
+    try:
+        subs = fetch_submissions_cached(
+            company.cik, session, rate_limiter=rate_limiter,
+        )
+    except FileNotFoundError:
+        return False
+
+    fy_db = _latest_db_filed_date(conn, company.ticker, "FY")
+    if fy_db is None:
+        return False
+    fy_latest = _latest_submission_filing(subs, _FILING_FORMS_FY)
+    if fy_latest is None or fy_latest > fy_db:
+        return False
+
+    if needs_check_quarterly:
+        q_latest = _latest_submission_filing(subs, _FILING_FORMS_Q)
+        if q_latest is None:
+            return True
         for p in periods:
-            rows = extract_fundamentals(facts, years=years_tuple, period=p)
-            total += upsert_fundamentals(conn, company.ticker, rows)
-        h.set_records(total)
-        return total
+            if p == "FY":
+                continue
+            q_db = _latest_db_filed_date(conn, company.ticker, p)
+            if q_db is None or q_latest > q_db:
+                return False
+
+    return True
 
 
 def save_raw_facts(dest_path, company_facts: dict) -> None:

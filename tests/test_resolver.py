@@ -170,3 +170,180 @@ def test_source_tag_recorded_for_composite_step():
 def test_ebit_primary_operating_income():
     facts = _facts({"OperatingIncomeLoss": _tag([_entry(250.0)])})
     assert resolve("ebit", facts, 2024) == 250.0
+
+
+def test_long_term_debt_falls_back_to_unsecured():
+    # ADI 2010-2022: sadece UnsecuredLongTermDebt raporlanır
+    facts = _facts({"UnsecuredLongTermDebt": _tag([_entry(6_253_212_000.0)])})
+    r = resolve_with_source("long_term_debt", facts, 2024)
+    assert r is not None
+    assert r.value == 6_253_212_000.0
+    assert r.source_tag == "UnsecuredLongTermDebt"
+
+
+def test_long_term_debt_primary_tag_wins_over_unsecured():
+    # Önceki fallback zincirleri varsa UnsecuredLongTermDebt son çare olarak kalır
+    facts = _facts({
+        "LongTermDebt": _tag([_entry(5_000_000_000.0)]),
+        "UnsecuredLongTermDebt": _tag([_entry(6_000_000_000.0)]),
+    })
+    assert resolve("long_term_debt", facts, 2024) == 5_000_000_000.0
+
+
+def test_net_income_falls_back_to_common_stockholders_basic():
+    # BKNG 2013+ sadece NetIncomeLossAvailableToCommonStockholdersBasic raporlar
+    facts = _facts({
+        "NetIncomeLossAvailableToCommonStockholdersBasic": _tag([_entry(1_390_422_000.0)]),
+    })
+    r = resolve_with_source("net_income", facts, 2024)
+    assert r is not None
+    assert r.value == 1_390_422_000.0
+    assert r.source_tag == "NetIncomeLossAvailableToCommonStockholdersBasic"
+
+
+def test_net_income_primary_tag_wins_over_common_stockholders():
+    facts = _facts({
+        "NetIncomeLoss": _tag([_entry(1_000.0)]),
+        "NetIncomeLossAvailableToCommonStockholdersBasic": _tag([_entry(900.0)]),
+    })
+    assert resolve("net_income", facts, 2024) == 1_000.0
+
+
+def test_long_term_debt_falls_back_to_convertible_long_term_notes():
+    # AKAM/DDOG: finansman tamamen convertible notes ile
+    facts = _facts({"ConvertibleLongTermNotesPayable": _tag([_entry(4_105_355_000.0)])})
+    r = resolve_with_source("long_term_debt", facts, 2024)
+    assert r is not None
+    assert r.value == 4_105_355_000.0
+    assert r.source_tag == "ConvertibleLongTermNotesPayable"
+
+
+def test_long_term_debt_falls_back_to_senior_notes_noncurrent():
+    # Senior notes raporlayan firma: sadece Noncurrent portion LT debt'tir.
+    facts = _facts({
+        "SeniorNotesNoncurrent": _tag([_entry(800.0)]),
+        "SeniorNotesCurrent": _tag([_entry(200.0)]),
+    })
+    r = resolve_with_source("long_term_debt", facts, 2024)
+    assert r is not None
+    assert r.value == 800.0
+    assert r.source_tag == "SeniorNotesNoncurrent"
+
+
+def test_long_term_debt_default_zero_for_debt_free_firm():
+    # ANET/ALGN/DECK: tamamen debt-free (sadece operating lease); 11 fallback
+    # de başarısız olunca default 0.
+    facts = _facts({})
+    r = resolve_with_source("long_term_debt", facts, 2024)
+    assert r is not None
+    assert r.value == 0.0
+    assert r.source_tag == "<default>"
+
+
+def test_long_term_debt_primary_tag_wins_over_convertible_default():
+    facts = _facts({
+        "LongTermDebt": _tag([_entry(3_000_000_000.0)]),
+        "ConvertibleLongTermNotesPayable": _tag([_entry(4_000_000_000.0)]),
+    })
+    assert resolve("long_term_debt", facts, 2024) == 3_000_000_000.0
+
+
+def test_cogs_falls_back_to_excluding_dda():
+    # BALL/CASY: CogS D&A hariç raporlan\u0131r
+    facts = _facts({
+        "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization":
+            _tag([_entry(9_354_000_000.0)]),
+    })
+    r = resolve_with_source("cogs", facts, 2024)
+    assert r is not None
+    assert r.value == 9_354_000_000.0
+
+
+def test_cogs_falls_back_to_costs_and_expenses():
+    # CHRW/CDNS: hizmet firmas\u0131, toplam operating cost
+    facts = _facts({"CostsAndExpenses": _tag([_entry(17_055_815_000.0)])})
+    r = resolve_with_source("cogs", facts, 2024)
+    assert r is not None
+    assert r.value == 17_055_815_000.0
+    assert r.source_tag == "CostsAndExpenses"
+
+
+def test_cogs_falls_back_to_operating_expenses_last():
+    # BKNG: OperatingExpenses son \u00e7are
+    facts = _facts({"OperatingExpenses": _tag([_entry(16_184_000_000.0)])})
+    r = resolve_with_source("cogs", facts, 2024)
+    assert r is not None
+    assert r.value == 16_184_000_000.0
+
+
+def test_cogs_primary_tag_wins_over_services_fallback():
+    # CostOfGoodsAndServicesSold varsa CostsAndExpenses'e d\u00fc\u015fmez
+    facts = _facts({
+        "CostOfGoodsAndServicesSold": _tag([_entry(1000.0)]),
+        "CostsAndExpenses": _tag([_entry(9999.0)]),
+        "OperatingExpenses": _tag([_entry(8888.0)]),
+    })
+    assert resolve("cogs", facts, 2024) == 1000.0
+
+
+# ---- Ders 7 Aşama 5: banking/REIT fallback + dei namespace ----
+
+def test_sga_falls_back_to_noninterest_expense_for_banks():
+    """JPM/BAC gibi bankalar SGA yerine NoninterestExpense raporlar."""
+    facts = _facts({"NoninterestExpense": _tag([_entry(54_951_000_000.0)])})
+    r = resolve_with_source("sga", facts, 2024)
+    assert r is not None
+    assert r.value == 54_951_000_000.0
+    assert r.source_tag == "NoninterestExpense"
+
+
+def test_sga_primary_still_wins_over_noninterest():
+    """Industrial için primary SGA tag'ı noninterest fallback'e tercih edilir."""
+    facts = _facts({
+        "SellingGeneralAndAdministrativeExpense": _tag([_entry(1_000_000.0)]),
+        "NoninterestExpense": _tag([_entry(5_000_000.0)]),
+    })
+    r = resolve_with_source("sga", facts, 2024)
+    assert r.source_tag == "SellingGeneralAndAdministrativeExpense"
+
+
+def test_ppe_net_falls_back_to_real_estate_for_reit():
+    """DLR/O gibi REIT'ler PPE yerine RealEstateInvestmentPropertyNet raporlar."""
+    facts = _facts({"RealEstateInvestmentPropertyNet": _tag([_entry(20_000_000_000.0)])})
+    r = resolve_with_source("ppe_net", facts, 2024)
+    assert r is not None
+    assert r.value == 20_000_000_000.0
+    assert r.source_tag == "RealEstateInvestmentPropertyNet"
+
+
+def test_ppe_net_primary_wins_for_industrial():
+    facts = _facts({
+        "PropertyPlantAndEquipmentNet": _tag([_entry(500_000_000.0)]),
+        "RealEstateInvestmentPropertyNet": _tag([_entry(9_999_999_999.0)]),
+    })
+    r = resolve_with_source("ppe_net", facts, 2024)
+    assert r.source_tag == "PropertyPlantAndEquipmentNet"
+
+
+def test_resolver_reads_dei_namespace():
+    """V gibi dual-class şirketler share outstanding'i dei namespace'inde raporlar."""
+    # dei namespace'de tag
+    facts = {
+        "facts": {
+            "us-gaap": {},   # us-gaap boş
+            "dei": {
+                "EntityCommonStockSharesOutstanding": {
+                    "units": {
+                        "shares": [{
+                            "fy": 2024, "fp": "FY", "end": "2024-12-31",
+                            "val": 1_000_000_000.0, "filed": "2025-02-01",
+                        }],
+                    },
+                },
+            },
+        },
+    }
+    r = resolve_with_source("diluted_shares", facts, 2024)
+    assert r is not None
+    assert r.value == 1_000_000_000.0
+    assert r.source_tag == "EntityCommonStockSharesOutstanding"

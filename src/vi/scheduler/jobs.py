@@ -14,14 +14,27 @@ Bir job başarısız olursa diğer sub-task'ler devam eder (gracefully degraded)
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable
 
-from vi.collectors import damodaran, fred, market_data, sec_edgar, sec_events, universe, yfinance_prices
+from vi.collectors import damodaran, fred, market_data, sec_edgar, sec_events, universe, yfinance_prices, yfinance_splits, yfinance_betas
+from vi.collectors.rate_limit import RateLimiter
 from vi.scheduler.refresh_log import refresh_session
 
 log = logging.getLogger(__name__)
+
+# yfinance paralel worker sayısı. yfinance Ticker.info per-call ~300-600ms,
+# 8 worker × 500ms = 4s / batch → 500 ticker ~30-45 sn (seri 6-7 dk yerine).
+# Yahoo Finance sert rate limit uygulamıyor; 429 retry yfinance kütüphanesinin
+# kendi backoff'u ile yönetiliyor. Env ile override edilebilir (tuning).
+_YFINANCE_WORKERS = int(os.environ.get("VI_YFINANCE_WORKERS", "8"))
+_YFINANCE_RPS = float(os.environ.get("VI_YFINANCE_RPS", "8"))
+# Paralel worker'ların ortak kullandığı rate limiter. Default 2 req/s'lik
+# modül-level limiter seri davranışa göre ayarlanmıştı; paralel modda 8 req/s
+# yfinance'in soft tavanında güvenli kalıyor (429 retry library-level).
+_YFINANCE_PARALLEL_LIMITER = RateLimiter(calls_per_second=_YFINANCE_RPS)
 
 
 def _active_companies(conn: sqlite3.Connection) -> list[tuple[str, int]]:
@@ -101,21 +114,22 @@ def _refresh_sec_per_ticker(
     return total
 
 
-def _refresh_companyfacts(conn: sqlite3.Connection) -> int:
+def _refresh_companyfacts(conn: sqlite3.Connection, *, incremental: bool = False) -> int:
     return _refresh_sec_per_ticker(
         conn, "companyfacts", sec_edgar.make_sec_session,
         lambda t, cik, c, s: sec_edgar.collect_company(
-            sec_edgar.CompanyRef(t, cik), c, session=s,
+            sec_edgar.CompanyRef(t, cik), c, session=s, incremental=incremental,
         ),
         skip_msg="SEC'te yok",
     )
 
 
-def _refresh_sec_events(conn: sqlite3.Connection) -> int:
+def _refresh_sec_events(conn: sqlite3.Connection, *, write_cache: bool = False) -> int:
     return _refresh_sec_per_ticker(
         conn, "sec_events", sec_events.make_sec_session,
         lambda t, cik, c, s: sec_events.collect_events(
             t, cik, c, session=s, incremental=True,
+            write_submissions_cache=write_cache,
         ),
         skip_msg="submissions yok",
     )
@@ -127,6 +141,50 @@ def _refresh_damodaran(conn: sqlite3.Connection) -> int:
     with refresh_session(conn, "damodaran") as state:
         dest = DATA_DIR / "cache" / "damodaran"
         results = damodaran.refresh_all(dest, conn)
+        state.records_updated = _sum_positive(results)
+    return state.records_updated
+
+
+def _refresh_splits(conn: sqlite3.Connection) -> int:
+    """Stock splits — yfinance historical splits, haftalık sync.
+
+    Nadir eventler (yılda 1-2 ticker). yfinance no-op'ları hızlı döner.
+    Paralel 8 worker ile full S&P 500 ~30-60 sn (seri 3-5 dk yerine).
+    Metrics/stage_c'den ÖNCE çalıştırılır ki Piotroski eq_offer ve buyback
+    skorları split-adjusted beslenebilsin.
+    """
+    with refresh_session(conn, "splits") as state:
+        tickers = [t for t, _cik in _active_companies(conn)]
+        if not tickers:
+            log.warning("splits: aktif ticker yok, atlandı")
+            return 0
+        results = yfinance_splits.collect_all(
+            conn, tickers,
+            max_workers=_YFINANCE_WORKERS,
+            rate_limiter=_YFINANCE_PARALLEL_LIMITER,
+        )
+        state.records_updated = _sum_positive(results)
+    return state.records_updated
+
+
+def _refresh_betas(conn: sqlite3.Connection) -> int:
+    """yfinance beta (5-yıl) — haftalık refresh.
+
+    Beta pazar koşullarına göre değişir (NVDA 2020: 1.4, 2025: 2.3).
+    Metrics'ten ÖNCE çalıştırılır ki CAPM WACC hesabı güncel beta kullansın.
+    "Latest" semantiği: her refresh eski satırı siler, tek güncel kayıt tutar.
+    Paralel 8 worker ile full S&P 500 ~30-60 sn (seri 6-7 dk yerine).
+    """
+    with refresh_session(conn, "betas") as state:
+        tickers = [t for t, _cik in _active_companies(conn)]
+        if not tickers:
+            log.warning("betas: aktif ticker yok, atlandı")
+            return 0
+        results = yfinance_betas.collect_all(
+            conn, tickers,
+            max_workers=_YFINANCE_WORKERS,
+            rate_limiter=_YFINANCE_PARALLEL_LIMITER,
+        )
         state.records_updated = _sum_positive(results)
     return state.records_updated
 
@@ -223,19 +281,81 @@ def _job_daily(conn: sqlite3.Connection) -> dict[str, int]:
     return out
 
 
-def _open_secondary_conn() -> sqlite3.Connection:
-    """sec_events için ayrı SQLite connection (WAL mode → paralel write güvenli)."""
-    from vi.config import DB_PATH
-    c = sqlite3.connect(DB_PATH, timeout=30.0)
-    c.row_factory = sqlite3.Row
-    return c
+def _db_path_of(conn: sqlite3.Connection) -> str | None:
+    """Ana DB dosya yolunu çıkar (:memory: için None)."""
+    for row in conn.execute("PRAGMA database_list").fetchall():
+        try:
+            name, path = row[1], row[2]
+        except (IndexError, KeyError):
+            continue
+        if name == "main":
+            return path or None
+    return None
+
+
+def _run_sec_chain(db_path: str) -> dict[str, int]:
+    """SEC grubu: sec_events → companyfacts (seri; submissions cache paylaşımı).
+
+    İkisi aynı SEC rate limiter'ını paylaşır, paralel çalışamazlar (toplam
+    5 req/s zaten tek thread'de doluyor). Ayrı thread'de paket halinde koşar.
+    """
+    from vi.db import connect as _db_connect
+    out: dict[str, int] = {}
+    conn = _db_connect(path=db_path)
+    try:
+        try:
+            out["sec_events"] = _refresh_sec_events(conn, write_cache=True)
+        except Exception:
+            log.exception("sec_events haftalık job başarısız")
+            out["sec_events"] = -1
+        try:
+            out["companyfacts"] = _refresh_companyfacts(conn, incremental=True)
+        except Exception:
+            log.exception("companyfacts haftalık job başarısız")
+            out["companyfacts"] = -1
+    finally:
+        conn.close()
+    return out
+
+
+def _run_yfinance_chain(db_path: str) -> dict[str, int]:
+    """yfinance grubu: splits → betas (seri outer; her biri inner 8-worker paralel).
+
+    Yahoo Finance soft rate limit'i bir chain içinde 8 concurrent ile doyurulur;
+    iki chain'i outer paralel yapmak contention riski getirir.
+    """
+    from vi.db import connect as _db_connect
+    out: dict[str, int] = {}
+    conn = _db_connect(path=db_path)
+    try:
+        try:
+            out["splits"] = _refresh_splits(conn)
+        except Exception:
+            log.exception("splits haftalık job başarısız")
+            out["splits"] = -1
+        try:
+            out["betas"] = _refresh_betas(conn)
+        except Exception:
+            log.exception("betas haftalık job başarısız")
+            out["betas"] = -1
+    finally:
+        conn.close()
+    return out
 
 
 def _job_weekly(conn: sqlite3.Connection) -> dict[str, int]:
-    """Pazartesi 06:00 UTC: universe → (companyfacts ‖ sec_events) → stage_c → metrics.
+    """Pazartesi 06:00 UTC: universe → [SEC ∥ yfinance] → stage_c → metrics.
 
-    companyfacts ve sec_events bağımsız tablolar, aynı SEC endpoint'ine vurur;
-    paylaşılan SEC_RATE_LIMITER ile paralel akış toplam 5 req/s'in altında kalır.
+    Paralel yapı:
+      1. universe (kısa, seri)
+      2. Eşzamanlı iki grup:
+         - SEC grubu: sec_events → companyfacts (ortak rate limiter, seri)
+         - yfinance grubu: splits → betas (her biri inner 8-worker paralel)
+      3. stage_c + metrics (fundamentals'a bağımlı, seri)
+
+    companyfacts'te `incremental=True` ile ~%95 ticker skip edilir (yeni 10-K
+    yoksa fetch atlanır). yfinance chain'i SEC ile aynı anda çalıştığı için
+    sec_events + companyfacts süresinin altında kalır (toplam = max(SEC, yfin)).
     """
     out: dict[str, int] = {}
 
@@ -245,26 +365,25 @@ def _job_weekly(conn: sqlite3.Connection) -> dict[str, int]:
         log.exception("universe haftalık job başarısız")
         out["universe"] = -1
 
-    # Paralel: companyfacts (mevcut conn) + sec_events (yeni conn)
-    def _events_in_own_conn() -> int:
-        c2 = _open_secondary_conn()
-        try:
-            return _refresh_sec_events(c2)
-        finally:
-            c2.close()
-
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        f_events = ex.submit(_events_in_own_conn)
-        try:
-            out["companyfacts"] = _refresh_companyfacts(conn)
-        except Exception:
-            log.exception("companyfacts haftalık job başarısız")
-            out["companyfacts"] = -1
-        try:
-            out["sec_events"] = f_events.result()
-        except Exception:
-            log.exception("sec_events haftalık job başarısız")
-            out["sec_events"] = -1
+    db_path = _db_path_of(conn)
+    if db_path:
+        # İki grup paralel. Her biri kendi connection'ını açar (WAL OK).
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="vi-weekly") as pool:
+            futures = {
+                pool.submit(_run_sec_chain, db_path): "sec",
+                pool.submit(_run_yfinance_chain, db_path): "yfin",
+            }
+            for fut in as_completed(futures):
+                group = futures[fut]
+                try:
+                    out.update(fut.result())
+                except Exception:
+                    log.exception("%s grubu başarısız", group)
+    else:
+        # :memory: veya path bulunamadı — seri fallback.
+        log.warning("weekly: DB path bulunamadı, seri fallback")
+        out.update(_run_sec_chain_serial(conn))
+        out.update(_run_yfinance_chain_serial(conn))
 
     # stage_c, sec_events sonrası mutlaka rebuild edilmeli (cache invalidation)
     for name, fn in (
@@ -276,6 +395,48 @@ def _job_weekly(conn: sqlite3.Connection) -> dict[str, int]:
         except Exception:
             log.exception("%s haftalık job başarısız", name)
             out[name] = -1
+
+    # DQI audit özeti — weekly trigger sonunda production readiness sinyali.
+    try:
+        from vi.data_quality import format_summary, run_audit
+        report = run_audit(conn)
+        log.info("[DQI] %s", format_summary(report))
+        out["dqi_ready"] = report.dqi_ge_95
+    except Exception:
+        log.exception("DQI audit başarısız (non-critical)")
+        out["dqi_ready"] = -1
+    return out
+
+
+def _run_sec_chain_serial(conn: sqlite3.Connection) -> dict[str, int]:
+    """Fallback: ana connection üzerinden seri SEC refresh."""
+    out: dict[str, int] = {}
+    try:
+        out["sec_events"] = _refresh_sec_events(conn, write_cache=True)
+    except Exception:
+        log.exception("sec_events haftalık job başarısız")
+        out["sec_events"] = -1
+    try:
+        out["companyfacts"] = _refresh_companyfacts(conn, incremental=True)
+    except Exception:
+        log.exception("companyfacts haftalık job başarısız")
+        out["companyfacts"] = -1
+    return out
+
+
+def _run_yfinance_chain_serial(conn: sqlite3.Connection) -> dict[str, int]:
+    """Fallback: ana connection üzerinden seri yfinance refresh."""
+    out: dict[str, int] = {}
+    try:
+        out["splits"] = _refresh_splits(conn)
+    except Exception:
+        log.exception("splits haftalık job başarısız")
+        out["splits"] = -1
+    try:
+        out["betas"] = _refresh_betas(conn)
+    except Exception:
+        log.exception("betas haftalık job başarısız")
+        out["betas"] = -1
     return out
 
 

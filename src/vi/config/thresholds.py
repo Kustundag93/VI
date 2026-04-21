@@ -159,11 +159,7 @@ class EvidenceThresholds:
 
 @dataclass(frozen=True)
 class DecisionThresholds:
-    """Scripts katmanı override'ları — proposal quality gate."""
-    proposal_min_piotroski: int = 7    # scripts/propose_positions.py threshold
-    min_mos: float = 0.15              # proposal MoS lower bound
-    max_mos: float = 0.60              # proposal MoS upper bound
-    min_conviction: int = 4            # min conviction (1-10 scale)
+    """Scripts katmanı override'ları — weekly report kategorizasyonu."""
     # Weekly report categorization (sweet spot)
     weekly_report_min_mos: float = 0.10
     weekly_report_max_mos: float = 0.45

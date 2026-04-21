@@ -4,6 +4,7 @@ Bu doküman agent'ın her session başında okuyacağı operasyonel özettir.
 Felsefe referansı: `C:\Users\Kaan\Downloads\investment-philosophy 1.1.md`.
 Veri altyapısı spec: `C:\Users\Kaan\Downloads\data-infrastructure-spec.md`.
 Uzun hafıza: `.claude/projects/.../memory/project_vi.md`.
+Obsidian vault (13F fon + hisse notları): `C:\Users\Kaan\Desktop\HedgeFunds\KaanUst\`.
 
 ---
 
@@ -134,31 +135,12 @@ python scripts/run_scheduled.py weekly
 
 # 3) Layer 1 tarama raporu + email
 python scripts/weekly_report.py --email --no-open
-
-# 4) Deep dive email (her quality-gate adayı için Claude thesis analizleri)
-python scripts/deep_dive_email.py
-
-# 5) Otonom pozisyon önerisi + onay emailleri
-python scripts/propose_positions.py
 ```
 
-Toplam ~10-15 dakika. Kullanıcıya her adımın bittiğini bildir.
-
-**Kullanıcı Gmail'den reply attıktan sonra** ("onayları işle" / "reply'ları işle"
-/ "MAS için EVET attım işle" vb.):
-
-```bash
-# TWS açık olmalı — canlı paper order için
-python scripts/check_inbox_approvals.py --live --mark-seen
-```
-
-Tek ticker yakalama için `--hours 24` ile son 24 saat penceresi yeterli.
-
-**Eğer TWS kapalıysa** veya kullanıcı dry-run test istiyorsa `--live` olmadan
-çalıştır, order DB'ye kaydolur ama IBKR'a gönderilmez.
+Toplam ~8-10 dakika. Adım 1-3 deterministic; PM karar katmanı ve
+proposal/approval akışı kaldırıldı (skills ile yeniden kurulacak).
 
 **Özel durumlar:**
-- Kullanıcı "sadece öneri üret" derse → yalnızca adım 5 çalıştır
 - "Tarama raporunu tekrar gönder" → yalnızca adım 3
 - "Veri bayat, tazele" → yalnızca adım 2
 - "Daily veriyi tazele" → `python scripts/run_scheduled.py daily`
@@ -187,6 +169,11 @@ python scripts/run_backtest.py --start 2016-04-18 --end 2026-04-15
 # Dashboard (HTML)
 python scripts/generate_dashboard.py
 
+# Empirical calibration / validation raporları
+python scripts/base_rate_study.py                   # evidence flag base rates (nadir mi, yaygın mı?)
+python scripts/sector_roic_study.py                 # sektör ROIC-WACC dağılımı (Damodaran spread kalibrasyonu)
+python scripts/walk_forward_study.py                # cohort-level forward returns vs SPY
+
 # Scheduler (named job)
 python scripts/run_scheduled.py weekly|daily|damodaran|metrics
 
@@ -196,19 +183,30 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_schedule.ps1 -Action stat
 powershell -ExecutionPolicy Bypass -File scripts/setup_schedule.ps1 -Action uninstall
 
 # Test
-pytest                      # full (659 test)
+pytest                      # full
 pytest tests/pipeline/      # alt modül
 ```
 
 ---
 
-## 7. Mevcut durum (2026-04-17)
+## 7. Mevcut durum (2026-04-18)
 
-- 628 test yeşil; Layer 1-4 + pipeline + audit + dashboard + backtest + IBKR hazır
+- 866 test yeşil; Layer 1-4 + pipeline + audit + dashboard + backtest + IBKR hazır
 - Paper DUE279727 bağlandı, order flow doğrulandı
 - DB: 503 company, AAPL fundamentals/prices/metrics tam; tam S&P 500 backfill sürüyor
-- Damodaran 14/15 dosya (histretSP format farklı — phase 2)
+- Damodaran 14/15 dosya + `DAMO_SP500_TR` / `DAMO_TBOND10Y_TR` / `DAMO_ERP_SP500_TBOND` 294 obs
 - FRED 3 seri yüklü (API key tam universe için gerekecek)
+- **Empirical calibration katmanı tamam** (F1-F5): base rates (`vi.stats.base_rates`),
+  sektör ROIC-WACC (`vi.stats.sector_roic`), walk-forward cohort (`vi.validation.walk_forward`),
+  valuation convergence + cyclical trap (`vi.valuation.convergence`, `vi.valuation.cyclical_trap`).
+  Calibration dosyası opt-in: `data/calibration/thresholds_suggested.json` → rename `thresholds.json`.
+- **PM karar katmanı + approval akışı kaldırıldı** (2026-04-20): `vi.pm`,
+  `portfolio_manager.py`, `deep_dive_email.py`, `propose_positions.py`,
+  `check_inbox_approvals.py`, `agent_execute_approvals.py`, `vi.claude_cli`,
+  `vi.pipeline.layer1_cache` silindi. Katman skills tabanlı olarak
+  yeniden kurulacak. DB'deki `pending_pm_decisions`, `pm_run_steps`,
+  `pending_approvals` tabloları artık yazılmıyor (kalıntı veri manuel
+  temizlenebilir).
 - Açık TODO'lar memory/project_vi.md'de
 
 ---

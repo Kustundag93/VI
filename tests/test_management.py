@@ -252,16 +252,88 @@ def test_incremental_roic():
     assert r["incremental_roic"] == pytest.approx(0.25)
 
 
-def test_incremental_roic_capital_shrinkage():
+def test_incremental_roic_capital_returning_compounder():
+    """IC azalıyor AMA NOPAT artıyor → AAPL-tipi buyback-heavy compounder.
+
+    Eski davranış bunu 'delta_ic_non_positive' (nötr eksik veri) diye etiketlerdi.
+    Yeni davranış: pozitif sinyal 'capital_returning_compounder' (Buffett sınıfı).
+    """
     conn = _temp_db()
     _seed_metric(conn, "D", 2020, "roic_nopat", 100.0)
     _seed_metric(conn, "D", 2020, "roic_avg_ic", 1000.0)
     _seed_metric(conn, "D", 2023, "roic_nopat", 110.0)
-    _seed_metric(conn, "D", 2023, "roic_avg_ic", 900.0)   # ΔIC = -100
+    _seed_metric(conn, "D", 2023, "roic_avg_ic", 900.0)   # ΔIC = -100, ΔNOPAT = +10
     conn.commit()
     r = get_incremental_roic(conn, "D")
     assert r["incremental_roic"] is None
-    assert r["reason"] == "delta_ic_non_positive"
+    assert r["reason"] == "capital_returning_compounder"
+    assert r["signal"] == "capital_returning_compounder"
+    assert r["delta_ic"] == pytest.approx(-100.0)
+    assert r["delta_nopat"] == pytest.approx(10.0)
+
+
+def test_incremental_roic_shrinking_unprofitable():
+    """IC ve NOPAT ikisi de azalıyor → gerçek negatif sinyal."""
+    conn = _temp_db()
+    _seed_metric(conn, "S", 2020, "roic_nopat", 100.0)
+    _seed_metric(conn, "S", 2020, "roic_avg_ic", 1000.0)
+    _seed_metric(conn, "S", 2023, "roic_nopat", 80.0)    # ΔNOPAT = -20
+    _seed_metric(conn, "S", 2023, "roic_avg_ic", 900.0)  # ΔIC = -100
+    conn.commit()
+    r = get_incremental_roic(conn, "S")
+    assert r["incremental_roic"] is None
+    assert r["signal"] == "shrinking_unprofitable"
+
+
+def test_incremental_roic_capital_light_compounder():
+    """ΔIC pozitif ama latest_IC'nin %10'undan az → V/MA-tipi capital-light.
+
+    Formül paydeşi çok küçük olduğu için normal IROIC yanıltıcı yüksek
+    değer verir (+%200, +%500 gibi). Yeni davranış: bu durumu 'capital_light_compounder'
+    sinyali olarak işaretle.
+    """
+    conn = _temp_db()
+    # ΔIC = 50, latest_IC = 1050 → 50/1050 ≈ 4.8% < 10% threshold
+    _seed_metric(conn, "L", 2020, "roic_nopat", 100.0)
+    _seed_metric(conn, "L", 2020, "roic_avg_ic", 1000.0)
+    _seed_metric(conn, "L", 2023, "roic_nopat", 200.0)   # ΔNOPAT = +100
+    _seed_metric(conn, "L", 2023, "roic_avg_ic", 1050.0) # ΔIC = +50 (çok az)
+    conn.commit()
+    r = get_incremental_roic(conn, "L")
+    assert r["incremental_roic"] is None
+    assert r["signal"] == "capital_light_compounder"
+    assert r["delta_ic_pct_of_total"] == pytest.approx(50 / 1050)
+
+
+def test_incremental_roic_normal_when_delta_ic_large_enough_and_roic_modest():
+    """ΔIC büyük + incremental ROIC ≤ %15 → klasik normal (Ders 7/7.3 sınırı)."""
+    conn = _temp_db()
+    # ΔIC = 500, incremental ROIC = 70/500 = 14% < %15 → normal
+    _seed_metric(conn, "N", 2020, "roic_nopat", 100.0)
+    _seed_metric(conn, "N", 2020, "roic_avg_ic", 1000.0)
+    _seed_metric(conn, "N", 2023, "roic_nopat", 170.0)   # ΔNOPAT 70
+    _seed_metric(conn, "N", 2023, "roic_avg_ic", 1500.0)  # ΔIC 500
+    conn.commit()
+    r = get_incremental_roic(conn, "N")
+    assert r["signal"] == "normal"
+    assert r["incremental_roic"] == pytest.approx(70 / 500, abs=1e-4)  # 0.14
+
+
+def test_incremental_roic_reinvestment_compounder():
+    """Ders 7/7.3: ΔIC büyük + incremental ROIC > %15 → reinvestment_compounder.
+
+    MSFT/AMZN tipi: büyük capex ama her ek dolar yüksek getiri. Buffett sınıfı.
+    """
+    conn = _temp_db()
+    # ΔIC = 500, incremental ROIC = 150/500 = 30% → clearly reinvestment
+    _seed_metric(conn, "R", 2020, "roic_nopat", 100.0)
+    _seed_metric(conn, "R", 2020, "roic_avg_ic", 1000.0)
+    _seed_metric(conn, "R", 2023, "roic_nopat", 250.0)   # ΔNOPAT 150
+    _seed_metric(conn, "R", 2023, "roic_avg_ic", 1500.0)  # ΔIC 500
+    conn.commit()
+    r = get_incremental_roic(conn, "R")
+    assert r["signal"] == "reinvestment_compounder"
+    assert r["incremental_roic"] == pytest.approx(0.30, abs=1e-4)
 
 
 # ---- Red flag clustering ----

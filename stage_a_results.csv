@@ -1,0 +1,731 @@
+Ticker,Filter Category,Status,Primary Reason
+A,PASS,pass,
+A,PASS,pass,
+AAPL,PASS,pass,
+AAPL,PASS,pass,
+ABBV,PASS,pass,
+ABBV,PASS,pass,
+ABNB,PASS,pass,
+ABNB,PASS,pass,
+ABT,PASS,pass,
+ABT,PASS,pass,
+ACN,PASS,pass,
+ACN,PASS,pass,
+ADBE,PASS,pass,
+ADBE,PASS,pass,
+ADI,Data Awaiting,awaiting_data,awaiting_data
+ADI,ROIC <= WACC,fail,roic_below_threshold:2025:0.065<=0.126(wacc=0.106+spread=...
+ADM,ROIC <= WACC,fail,roic_below_threshold:2025:0.033<=0.073(wacc=0.073+spread=...
+ADM,ROIC <= WACC,fail,roic_below_threshold:2025:0.033<=0.073(wacc=0.073+spread=...
+ADP,PASS,pass,
+ADP,PASS,pass,
+ADSK,PASS,pass,
+ADSK,PASS,pass,
+AKAM,Data Awaiting,awaiting_data,awaiting_data
+AKAM,ROIC <= WACC,fail,roic_below_threshold:2025:0.058<=0.127(wacc=0.107+spread=...
+ALB,Data Awaiting,awaiting_data,awaiting_data
+ALB,Data Awaiting,awaiting_data,awaiting_data
+ALGN,Data Awaiting,awaiting_data,awaiting_data
+ALGN,PASS,pass,
+ALLE,PASS,pass,
+ALLE,PASS,pass,
+AMAT,PASS,pass,
+AMAT,PASS,pass,
+AMCR,ROIC <= WACC,fail,roic_below_threshold:2025:0.047<=0.105(wacc=0.100+spread=...
+AMCR,ROIC <= WACC,fail,roic_below_threshold:2025:0.047<=0.105(wacc=0.100+spread=...
+AMD,ROIC <= WACC,fail,roic_below_threshold:2025:0.074<=0.126(wacc=0.106+spread=...
+AMD,ROIC <= WACC,fail,roic_below_threshold:2025:0.074<=0.126(wacc=0.106+spread=...
+AME,PASS,pass,
+AME,PASS,pass,
+AMGN,PASS,pass,
+AMGN,PASS,pass,
+AMZN,PASS,pass,
+AMZN,PASS,pass,
+ANET,Data Awaiting,awaiting_data,awaiting_data
+ANET,Piotroski < 5,fail,piotroski_below_min:4<5
+AOS,Data Awaiting,awaiting_data,awaiting_data
+AOS,Data Awaiting,awaiting_data,awaiting_data
+APA,Data Awaiting,awaiting_data,awaiting_data
+APA,Data Awaiting,awaiting_data,awaiting_data
+APD,PASS,pass,
+APD,Piotroski < 5,fail,piotroski_below_min:3<5
+APH,PASS,pass,
+APH,PASS,pass,
+APP,PASS,pass,
+APP,PASS,pass,
+APTV,ROIC <= WACC,fail,roic_below_threshold:2025:0.090<=0.120(wacc=0.100+spread=...
+APTV,ROIC <= WACC,fail,roic_below_threshold:2025:0.090<=0.120(wacc=0.100+spread=...
+AVGO,PASS,pass,
+AVGO,PASS,pass,
+AVY,PASS,pass,
+AVY,PASS,pass,
+AXON,Data Awaiting,awaiting_data,awaiting_data
+AXON,ROIC <= WACC,fail,roic_below_threshold:2025:-0.050<=0.081(wacc=0.076+spread...
+AZO,PASS,pass,
+AZO,PASS,pass,
+BA,ROIC <= WACC,fail,roic_below_threshold:2025:0.077<=0.081(wacc=0.076+spread=...
+BA,ROIC <= WACC,fail,roic_below_threshold:2025:0.077<=0.081(wacc=0.076+spread=...
+BALL,PASS,pass,
+BALL,PASS,pass,
+BAX,ROIC <= WACC,fail,roic_below_threshold:2025:-0.014<=0.095(wacc=0.075+spread...
+BAX,ROIC <= WACC,fail,roic_below_threshold:2025:-0.014<=0.095(wacc=0.075+spread...
+BBY,PASS,pass,
+BBY,PASS,pass,
+BDX,ROIC <= WACC,fail,roic_below_threshold:2025:0.052<=0.095(wacc=0.075+spread=...
+BDX,ROIC <= WACC,fail,roic_below_threshold:2025:0.052<=0.095(wacc=0.075+spread=...
+BF.B,Other,fail,cfo_ni_below:0.70<0.85
+BF.B,PASS,pass,
+BG,Data Awaiting,awaiting_data,awaiting_data
+BG,Data Awaiting,awaiting_data,awaiting_data
+BIIB,ROIC <= WACC,fail,roic_below_threshold:2025:0.061<=0.105(wacc=0.085+spread=...
+BIIB,ROIC <= WACC,fail,roic_below_threshold:2025:0.061<=0.105(wacc=0.085+spread=...
+BKNG,Data Awaiting,awaiting_data,awaiting_data
+BKNG,ROIC <= WACC,fail,roic_below_threshold:2025:-3.496<=0.094(wacc=0.074+spread...
+BKR,ROIC <= WACC,fail,roic_below_threshold:2024:-1.320<=0.075(wacc=0.070+spread...
+BKR,ROIC <= WACC,fail,roic_below_threshold:2024:-1.320<=0.075(wacc=0.070+spread...
+BLDR,ROIC <= WACC,fail,roic_below_threshold:2025:0.077<=0.084(wacc=0.079+spread=...
+BLDR,ROIC <= WACC,fail,roic_below_threshold:2025:0.077<=0.084(wacc=0.079+spread=...
+BMY,ROIC <= WACC,fail,roic_below_threshold:2024:-0.126<=0.098(wacc=0.078+spread...
+BMY,ROIC <= WACC,fail,roic_below_threshold:2024:-0.126<=0.098(wacc=0.078+spread...
+BR,PASS,pass,
+BR,PASS,pass,
+BSX,ROIC <= WACC,fail,roic_below_threshold:2025:0.090<=0.095(wacc=0.075+spread=...
+BSX,ROIC <= WACC,fail,roic_below_threshold:2025:0.090<=0.095(wacc=0.075+spread=...
+CAG,ROIC <= WACC,fail,roic_below_threshold:2024:0.047<=0.058(wacc=0.058+spread=...
+CAG,ROIC <= WACC,fail,roic_below_threshold:2024:0.047<=0.058(wacc=0.058+spread=...
+CAH,ROIC <= WACC,fail,roic_below_threshold:2025:-2.050<=0.088(wacc=0.068+spread...
+CAH,ROIC <= WACC,fail,roic_below_threshold:2025:-2.050<=0.088(wacc=0.068+spread...
+CARR,Piotroski < 5,fail,piotroski_below_min:4<5
+CARR,Piotroski < 5,fail,piotroski_below_min:4<5
+CASY,Data Awaiting,awaiting_data,awaiting_data
+CASY,Data Awaiting,awaiting_data,awaiting_data
+CAT,PASS,pass,
+CAT,PASS,pass,
+CCL,ROIC <= WACC,fail,roic_below_threshold:2023:0.041<=0.094(wacc=0.074+spread=...
+CCL,ROIC <= WACC,fail,roic_below_threshold:2023:0.041<=0.094(wacc=0.074+spread=...
+CDNS,Data Awaiting,awaiting_data,awaiting_data
+CDNS,PASS,pass,
+CDW,PASS,pass,
+CDW,PASS,pass,
+CF,PASS,pass,
+CF,PASS,pass,
+CHD,PASS,pass,
+CHD,PASS,pass,
+CHRW,PASS,pass,
+CHRW,PASS,pass,
+CHTR,PASS,pass,
+CHTR,PASS,pass,
+CI,PASS,pass,
+CI,PASS,pass,
+CIEN,ROIC <= WACC,fail,roic_below_threshold:2025:0.045<=0.097(wacc=0.077+spread=...
+CIEN,ROIC <= WACC,fail,roic_below_threshold:2025:0.045<=0.097(wacc=0.077+spread=...
+CL,PASS,pass,
+CL,PASS,pass,
+CLX,ROIC <= WACC,fail,roic_below_threshold:2023:0.069<=0.070(wacc=0.070+spread=...
+CLX,ROIC <= WACC,fail,roic_below_threshold:2023:0.069<=0.070(wacc=0.070+spread=...
+CMCSA,PASS,pass,
+CMCSA,PASS,pass,
+CMG,Piotroski < 5,fail,piotroski_below_min:4<5
+CMG,Piotroski < 5,fail,piotroski_below_min:4<5
+CMI,PASS,pass,
+CMI,PASS,pass,
+CNC,ROIC <= WACC,fail,roic_below_threshold:2025:-0.229<=0.088(wacc=0.068+spread...
+CNC,ROIC <= WACC,fail,roic_below_threshold:2025:-0.229<=0.088(wacc=0.068+spread...
+COHR,ROIC <= WACC,fail,roic_below_threshold:2025:0.004<=0.099(wacc=0.079+spread=...
+COHR,ROIC <= WACC,fail,roic_below_threshold:2025:0.004<=0.099(wacc=0.079+spread=...
+COO,ROIC <= WACC,fail,roic_below_threshold:2025:0.044<=0.095(wacc=0.075+spread=...
+COO,ROIC <= WACC,fail,roic_below_threshold:2025:0.044<=0.095(wacc=0.075+spread=...
+COP,PASS,pass,
+COP,PASS,pass,
+COR,PASS,pass,
+COR,PASS,pass,
+COST,PASS,pass,
+COST,PASS,pass,
+CPB,PASS,pass,
+CPB,PASS,pass,
+CPRT,PASS,pass,
+CPRT,Piotroski < 5,fail,piotroski_below_min:4<5
+CRH,Data Awaiting,awaiting_data,awaiting_data
+CRH,Data Awaiting,awaiting_data,awaiting_data
+CRL,Data Awaiting,awaiting_data,awaiting_data
+CRL,Data Awaiting,awaiting_data,awaiting_data
+CRM,ROIC <= WACC,fail,roic_below_threshold:2025:0.081<=0.113(wacc=0.093+spread=...
+CRM,ROIC <= WACC,fail,roic_below_threshold:2025:0.081<=0.113(wacc=0.093+spread=...
+CRWD,Data Awaiting,awaiting_data,awaiting_data
+CRWD,Data Awaiting,awaiting_data,awaiting_data
+CSCO,PASS,pass,
+CSCO,PASS,pass,
+CSX,Data Awaiting,awaiting_data,awaiting_data
+CSX,Data Awaiting,awaiting_data,awaiting_data
+CTAS,Data Awaiting,awaiting_data,awaiting_data
+CTAS,Data Awaiting,awaiting_data,awaiting_data
+CTRA,PASS,pass,
+CTRA,PASS,pass,
+CTSH,Data Awaiting,awaiting_data,awaiting_data
+CTSH,Data Awaiting,awaiting_data,awaiting_data
+CTVA,ROIC <= WACC,fail,roic_below_threshold:2025:0.056<=0.077(wacc=0.072+spread=...
+CTVA,ROIC <= WACC,fail,roic_below_threshold:2025:0.056<=0.077(wacc=0.072+spread=...
+CVNA,Data Awaiting,awaiting_data,awaiting_data
+CVNA,Data Awaiting,awaiting_data,awaiting_data
+CVS,ROIC <= WACC,fail,roic_below_threshold:2025:0.028<=0.088(wacc=0.068+spread=...
+CVS,ROIC <= WACC,fail,roic_below_threshold:2025:0.028<=0.088(wacc=0.068+spread=...
+CVX,Data Awaiting,awaiting_data,awaiting_data
+CVX,Data Awaiting,awaiting_data,awaiting_data
+DAL,PASS,pass,
+DAL,PASS,pass,
+DASH,Data Awaiting,awaiting_data,awaiting_data
+DASH,ROIC <= WACC,fail,roic_below_threshold:2024:-0.007<=0.092(wacc=0.072+spread...
+DD,ROIC <= WACC,fail,roic_below_threshold:2025:0.007<=0.077(wacc=0.072+spread=...
+DD,ROIC <= WACC,fail,roic_below_threshold:2025:0.007<=0.077(wacc=0.072+spread=...
+DDOG,Data Awaiting,awaiting_data,awaiting_data
+DDOG,ROIC <= WACC,fail,roic_below_threshold:2025:-0.010<=0.113(wacc=0.093+spread...
+DE,Data Awaiting,awaiting_data,awaiting_data
+DE,Data Awaiting,awaiting_data,awaiting_data
+DECK,Data Awaiting,awaiting_data,awaiting_data
+DECK,PASS,pass,
+DELL,PASS,pass,
+DELL,PASS,pass,
+DG,PASS,pass,
+DG,PASS,pass,
+DGX,ROIC <= WACC,fail,roic_below_threshold:2025:0.092<=0.113(wacc=0.093+spread=...
+DGX,ROIC <= WACC,fail,roic_below_threshold:2025:0.092<=0.113(wacc=0.093+spread=...
+DHI,Data Awaiting,awaiting_data,awaiting_data
+DHI,Data Awaiting,awaiting_data,awaiting_data
+DHR,ROIC <= WACC,fail,roic_below_threshold:2025:0.061<=0.102(wacc=0.082+spread=...
+DHR,ROIC <= WACC,fail,roic_below_threshold:2025:0.061<=0.102(wacc=0.082+spread=...
+DIS,ROIC <= WACC,fail,roic_below_threshold:2024:0.079<=0.091(wacc=0.071+spread=...
+DIS,ROIC <= WACC,fail,roic_below_threshold:2024:0.079<=0.091(wacc=0.071+spread=...
+DLTR,ROIC <= WACC,fail,roic_below_threshold:2023:-0.065<=0.073(wacc=0.073+spread...
+DLTR,ROIC <= WACC,fail,roic_below_threshold:2023:-0.065<=0.073(wacc=0.073+spread...
+DOV,Other,fail,cfo_ni_below:0.78<0.85
+DOV,PASS,pass,
+DOW,Piotroski < 5,fail,piotroski_below_min:3<5
+DOW,Piotroski < 5,fail,piotroski_below_min:3<5
+DPZ,ROIC <= WACC,fail,roic_below_threshold:2025:-0.476<=0.092(wacc=0.072+spread...
+DPZ,ROIC <= WACC,fail,roic_below_threshold:2025:-0.476<=0.092(wacc=0.072+spread...
+DRI,PASS,pass,
+DRI,PASS,pass,
+DVA,PASS,pass,
+DVA,PASS,pass,
+DVN,PASS,pass,
+DVN,PASS,pass,
+DXCM,Data Awaiting,awaiting_data,awaiting_data
+DXCM,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+EA,Data Awaiting,awaiting_data,awaiting_data
+EA,PASS,pass,
+EBAY,PASS,pass,
+EBAY,PASS,pass,
+ECL,PASS,pass,
+ECL,PASS,pass,
+EFX,ROIC <= WACC,fail,roic_below_threshold:2024:0.074<=0.077(wacc=0.072+spread=...
+EFX,ROIC <= WACC,fail,roic_below_threshold:2024:0.074<=0.077(wacc=0.072+spread=...
+EL,Piotroski < 5,fail,piotroski_below_min:4<5
+EL,Piotroski < 5,fail,piotroski_below_min:4<5
+ELV,ROIC <= WACC,fail,roic_below_threshold:2025:0.087<=0.088(wacc=0.068+spread=...
+ELV,ROIC <= WACC,fail,roic_below_threshold:2025:0.087<=0.088(wacc=0.068+spread=...
+EME,PASS,pass,
+EME,PASS,pass,
+EMR,ROIC <= WACC,fail,roic_below_threshold:2025:0.078<=0.095(wacc=0.090+spread=...
+EMR,ROIC <= WACC,fail,roic_below_threshold:2025:0.078<=0.095(wacc=0.090+spread=...
+EOG,Piotroski < 5,fail,piotroski_below_min:4<5
+EOG,Piotroski < 5,fail,piotroski_below_min:4<5
+EPAM,PASS,pass,
+EPAM,PASS,pass,
+EQT,ROIC <= WACC,fail,roic_below_threshold:2024:0.023<=0.067(wacc=0.062+spread=...
+EQT,ROIC <= WACC,fail,roic_below_threshold:2024:0.023<=0.067(wacc=0.062+spread=...
+ETN,PASS,pass,
+ETN,PASS,pass,
+EW,Other,fail,cfo_ni_below:0.46<0.85
+EW,PASS,pass,
+EXE,ROIC <= WACC,fail,roic_below_threshold:2024:-0.049<=0.067(wacc=0.062+spread...
+EXE,ROIC <= WACC,fail,roic_below_threshold:2024:-0.049<=0.067(wacc=0.062+spread...
+EXPD,Data Awaiting,awaiting_data,awaiting_data
+EXPD,PASS,pass,
+EXPE,Data Awaiting,awaiting_data,awaiting_data
+EXPE,Data Awaiting,awaiting_data,awaiting_data
+F,Data Awaiting,awaiting_data,awaiting_data
+F,Piotroski < 5,fail,piotroski_below_min:3<5
+FANG,Piotroski < 5,fail,piotroski_below_min:3<5
+FANG,Piotroski < 5,fail,piotroski_below_min:3<5
+FAST,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+FAST,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+FCX,Data Awaiting,awaiting_data,awaiting_data
+FCX,Data Awaiting,awaiting_data,awaiting_data
+FDX,PASS,pass,
+FDX,PASS,pass,
+FFIV,Data Awaiting,awaiting_data,awaiting_data
+FFIV,PASS,pass,
+FICO,PASS,pass,
+FICO,PASS,pass,
+FIX,PASS,pass,
+FIX,PASS,pass,
+FOX,Data Awaiting,awaiting_data,awaiting_data
+FOX,Data Awaiting,awaiting_data,awaiting_data
+FOXA,Data Awaiting,awaiting_data,awaiting_data
+FOXA,Data Awaiting,awaiting_data,awaiting_data
+FSLR,ROIC <= WACC,fail,roic_below_threshold:2024:-0.249<=0.126(wacc=0.106+spread...
+FSLR,ROIC <= WACC,fail,roic_below_threshold:2024:-0.249<=0.126(wacc=0.106+spread...
+FTNT,ROIC <= WACC,fail,roic_below_threshold:2025:-23.800<=0.113(wacc=0.093+sprea...
+FTNT,ROIC <= WACC,fail,roic_below_threshold:2025:-23.800<=0.113(wacc=0.093+sprea...
+FTV,ROIC <= WACC,fail,roic_below_threshold:2025:0.053<=0.082(wacc=0.077+spread=...
+FTV,ROIC <= WACC,fail,roic_below_threshold:2025:0.053<=0.082(wacc=0.077+spread=...
+GD,PASS,pass,
+GD,PASS,pass,
+GDDY,PASS,pass,
+GDDY,PASS,pass,
+GE,Other,fail,cfo_ni_below:0.74<0.85
+GE,PASS,pass,
+GEHC,Data Awaiting,awaiting_data,awaiting_data
+GEHC,Data Awaiting,awaiting_data,awaiting_data
+GEN,PASS,pass,
+GEN,PASS,pass,
+GEV,Data Awaiting,awaiting_data,awaiting_data
+GEV,Data Awaiting,awaiting_data,awaiting_data
+GILD,ROIC <= WACC,fail,roic_below_threshold:2024:0.031<=0.105(wacc=0.085+spread=...
+GILD,ROIC <= WACC,fail,roic_below_threshold:2024:0.031<=0.105(wacc=0.085+spread=...
+GIS,PASS,pass,
+GIS,PASS,pass,
+GLW,ROIC <= WACC,fail,roic_below_threshold:2024:0.052<=0.099(wacc=0.079+spread=...
+GLW,ROIC <= WACC,fail,roic_below_threshold:2024:0.052<=0.099(wacc=0.079+spread=...
+GM,Data Awaiting,awaiting_data,awaiting_data
+GM,ROIC <= WACC,fail,roic_below_threshold:2025:0.014<=0.114(wacc=0.094+spread=...
+GNRC,ROIC <= WACC,fail,roic_below_threshold:2025:0.063<=0.095(wacc=0.090+spread=...
+GNRC,ROIC <= WACC,fail,roic_below_threshold:2025:0.063<=0.095(wacc=0.090+spread=...
+GOOG,PASS,pass,
+GOOG,PASS,pass,
+GOOGL,PASS,pass,
+GOOGL,PASS,pass,
+GPC,ROIC <= WACC,fail,roic_below_threshold:2025:0.005<=0.092(wacc=0.072+spread=...
+GPC,ROIC <= WACC,fail,roic_below_threshold:2025:0.005<=0.092(wacc=0.072+spread=...
+GRMN,Data Awaiting,awaiting_data,awaiting_data
+GRMN,PASS,pass,
+GWW,PASS,pass,
+GWW,PASS,pass,
+HAL,PASS,pass,
+HAL,PASS,pass,
+HAS,ROIC <= WACC,fail,roic_below_threshold:2025:0.002<=0.088(wacc=0.068+spread=...
+HAS,ROIC <= WACC,fail,roic_below_threshold:2025:0.002<=0.088(wacc=0.068+spread=...
+HCA,PASS,pass,
+HCA,PASS,pass,
+HD,Piotroski < 5,fail,piotroski_below_min:4<5
+HD,Piotroski < 5,fail,piotroski_below_min:4<5
+HII,Data Awaiting,awaiting_data,awaiting_data
+HII,Data Awaiting,awaiting_data,awaiting_data
+HLT,PASS,pass,
+HLT,PASS,pass,
+HON,Piotroski < 5,fail,piotroski_below_min:4<5
+HON,Piotroski < 5,fail,piotroski_below_min:4<5
+HPE,Piotroski < 5,fail,piotroski_below_min:4<5
+HPE,Piotroski < 5,fail,piotroski_below_min:4<5
+HPQ,PASS,pass,
+HPQ,PASS,pass,
+HRL,ROIC <= WACC,fail,roic_below_threshold:2025:0.054<=0.058(wacc=0.058+spread=...
+HRL,ROIC <= WACC,fail,roic_below_threshold:2025:0.054<=0.058(wacc=0.058+spread=...
+HSIC,Data Awaiting,awaiting_data,awaiting_data
+HSIC,Data Awaiting,awaiting_data,awaiting_data
+HSY,Piotroski < 5,fail,piotroski_below_min:4<5
+HSY,Piotroski < 5,fail,piotroski_below_min:4<5
+HUBB,PASS,pass,
+HUBB,PASS,pass,
+HUM,Data Awaiting,awaiting_data,awaiting_data
+HUM,Data Awaiting,awaiting_data,awaiting_data
+HWM,Data Awaiting,awaiting_data,awaiting_data
+HWM,Data Awaiting,awaiting_data,awaiting_data
+IBM,PASS,pass,
+IBM,PASS,pass,
+IDXX,PASS,pass,
+IDXX,PASS,pass,
+IEX,PASS,pass,
+IEX,PASS,pass,
+IFF,ROIC <= WACC,fail,roic_below_threshold:2025:-0.015<=0.077(wacc=0.072+spread...
+IFF,ROIC <= WACC,fail,roic_below_threshold:2025:-0.015<=0.077(wacc=0.072+spread...
+INCY,Data Awaiting,awaiting_data,awaiting_data
+INCY,ROIC <= WACC,fail,roic_below_threshold:2024:0.016<=0.105(wacc=0.085+spread=...
+INTC,ROIC <= WACC,fail,roic_below_threshold:2025:-0.017<=0.126(wacc=0.106+spread...
+INTC,ROIC <= WACC,fail,roic_below_threshold:2025:-0.017<=0.126(wacc=0.106+spread...
+INTU,PASS,pass,
+INTU,PASS,pass,
+IP,Piotroski < 5,fail,piotroski_below_min:4<5
+IP,Piotroski < 5,fail,piotroski_below_min:4<5
+IQV,Data Awaiting,awaiting_data,awaiting_data
+IQV,Data Awaiting,awaiting_data,awaiting_data
+IR,ROIC <= WACC,fail,roic_below_threshold:2025:0.065<=0.082(wacc=0.077+spread=...
+IR,ROIC <= WACC,fail,roic_below_threshold:2025:0.065<=0.082(wacc=0.077+spread=...
+ISRG,Data Awaiting,awaiting_data,awaiting_data
+ISRG,PASS,pass,
+IT,PASS,pass,
+IT,PASS,pass,
+ITW,PASS,pass,
+ITW,PASS,pass,
+J,ROIC <= WACC,fail,roic_below_threshold:2024:0.075<=0.077(wacc=0.072+spread=...
+J,ROIC <= WACC,fail,roic_below_threshold:2024:0.075<=0.077(wacc=0.072+spread=...
+JBHT,PASS,pass,
+JBHT,PASS,pass,
+JBL,PASS,pass,
+JBL,PASS,pass,
+JCI,ROIC <= WACC,fail,roic_below_threshold:2025:0.083<=0.105(wacc=0.100+spread=...
+JCI,ROIC <= WACC,fail,roic_below_threshold:2025:0.083<=0.105(wacc=0.100+spread=...
+JNJ,Piotroski < 5,fail,piotroski_below_min:4<5
+JNJ,Piotroski < 5,fail,piotroski_below_min:4<5
+KDP,ROIC <= WACC,fail,roic_below_threshold:2024:0.051<=0.063(wacc=0.063+spread=...
+KDP,ROIC <= WACC,fail,roic_below_threshold:2024:0.051<=0.063(wacc=0.063+spread=...
+KEYS,PASS,pass,
+KEYS,PASS,pass,
+KHC,Piotroski < 5,fail,piotroski_below_min:4<5
+KHC,Piotroski < 5,fail,piotroski_below_min:4<5
+KLAC,PASS,pass,
+KLAC,PASS,pass,
+KMB,PASS,pass,
+KMB,PASS,pass,
+KMI,ROIC <= WACC,fail,roic_below_threshold:2025:0.059<=0.063(wacc=0.058+spread=...
+KMI,ROIC <= WACC,fail,roic_below_threshold:2025:0.059<=0.063(wacc=0.058+spread=...
+KO,Other,fail,cfo_ni_below:0.75<0.85
+KO,PASS,pass,
+KR,Data Awaiting,awaiting_data,awaiting_data
+KR,Data Awaiting,awaiting_data,awaiting_data
+KVUE,Data Awaiting,awaiting_data,awaiting_data
+KVUE,Data Awaiting,awaiting_data,awaiting_data
+LDOS,ROIC <= WACC,fail,roic_below_threshold:2023:0.051<=0.077(wacc=0.072+spread=...
+LDOS,ROIC <= WACC,fail,roic_below_threshold:2023:0.051<=0.077(wacc=0.072+spread=...
+LEN,Data Awaiting,awaiting_data,awaiting_data
+LEN,Data Awaiting,awaiting_data,awaiting_data
+LH,ROIC <= WACC,fail,roic_below_threshold:2025:0.081<=0.088(wacc=0.068+spread=...
+LH,ROIC <= WACC,fail,roic_below_threshold:2025:0.081<=0.088(wacc=0.068+spread=...
+LHX,ROIC <= WACC,fail,roic_below_threshold:2025:0.065<=0.081(wacc=0.076+spread=...
+LHX,ROIC <= WACC,fail,roic_below_threshold:2025:0.065<=0.081(wacc=0.076+spread=...
+LII,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+LII,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+LIN,Data Awaiting,awaiting_data,awaiting_data
+LIN,Data Awaiting,awaiting_data,awaiting_data
+LITE,Data Awaiting,awaiting_data,awaiting_data
+LITE,ROIC <= WACC,fail,roic_below_threshold:2025:-0.077<=0.097(wacc=0.077+spread...
+LLY,Other,fail,cfo_ni_below:0.82<0.85
+LLY,PASS,pass,
+LMT,PASS,pass,
+LMT,PASS,pass,
+LOW,PASS,pass,
+LOW,PASS,pass,
+LRCX,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+LRCX,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+LULU,Data Awaiting,awaiting_data,awaiting_data
+LULU,PASS,pass,
+LUV,Data Awaiting,awaiting_data,awaiting_data
+LUV,Data Awaiting,awaiting_data,awaiting_data
+LVS,PASS,pass,
+LVS,PASS,pass,
+LYB,Piotroski < 5,fail,piotroski_below_min:3<5
+LYB,Piotroski < 5,fail,piotroski_below_min:3<5
+LYV,Data Awaiting,awaiting_data,awaiting_data
+LYV,Data Awaiting,awaiting_data,awaiting_data
+MAR,ROIC <= WACC,fail,roic_below_threshold:2025:-1.365<=0.094(wacc=0.074+spread...
+MAR,ROIC <= WACC,fail,roic_below_threshold:2025:-1.365<=0.094(wacc=0.074+spread...
+MAS,PASS,pass,
+MAS,PASS,pass,
+MCD,PASS,pass,
+MCD,PASS,pass,
+MCHP,ROIC <= WACC,fail,roic_below_threshold:2025:0.012<=0.126(wacc=0.106+spread=...
+MCHP,ROIC <= WACC,fail,roic_below_threshold:2025:0.012<=0.126(wacc=0.106+spread=...
+MCK,ROIC <= WACC,fail,roic_below_threshold:2025:-4.003<=0.088(wacc=0.068+spread...
+MCK,ROIC <= WACC,fail,roic_below_threshold:2025:-4.003<=0.088(wacc=0.068+spread...
+MDLZ,PASS,pass,
+MDLZ,PASS,pass,
+MDT,ROIC <= WACC,fail,roic_below_threshold:2025:0.062<=0.120(wacc=0.100+spread=...
+MDT,ROIC <= WACC,fail,roic_below_threshold:2025:0.062<=0.120(wacc=0.100+spread=...
+META,PASS,pass,
+META,PASS,pass,
+MGM,PASS,pass,
+MGM,PASS,pass,
+MKC,PASS,pass,
+MKC,PASS,pass,
+MLM,ROIC <= WACC,fail,roic_below_threshold:2025:0.077<=0.088(wacc=0.083+spread=...
+MLM,ROIC <= WACC,fail,roic_below_threshold:2025:0.077<=0.088(wacc=0.083+spread=...
+MMM,Data Awaiting,awaiting_data,awaiting_data
+MMM,Data Awaiting,awaiting_data,awaiting_data
+MNST,Data Awaiting,awaiting_data,awaiting_data
+MNST,PASS,pass,
+MO,PASS,pass,
+MO,PASS,pass,
+MOS,ROIC <= WACC,fail,roic_below_threshold:2025:0.030<=0.077(wacc=0.072+spread=...
+MOS,ROIC <= WACC,fail,roic_below_threshold:2025:0.030<=0.077(wacc=0.072+spread=...
+MPC,PASS,pass,
+MPC,PASS,pass,
+MPWR,Data Awaiting,awaiting_data,awaiting_data
+MPWR,Red Flag Combo,fail,red_flag_combo:restatement+cfo_departure
+MRK,Piotroski < 5,fail,piotroski_below_min:4<5
+MRK,Piotroski < 5,fail,piotroski_below_min:4<5
+MRNA,Data Awaiting,awaiting_data,awaiting_data
+MRNA,Piotroski < 5,fail,piotroski_below_min:2<5
+MSFT,PASS,pass,
+MSFT,PASS,pass,
+MSI,PASS,pass,
+MSI,PASS,pass,
+MTD,Data Awaiting,awaiting_data,awaiting_data
+MTD,Data Awaiting,awaiting_data,awaiting_data
+MU,ROIC <= WACC,fail,roic_below_threshold:2024:0.021<=0.126(wacc=0.106+spread=...
+MU,ROIC <= WACC,fail,roic_below_threshold:2024:0.021<=0.126(wacc=0.106+spread=...
+NCLH,ROIC <= WACC,fail,roic_below_threshold:2023:0.071<=0.094(wacc=0.074+spread=...
+NCLH,ROIC <= WACC,fail,roic_below_threshold:2023:0.071<=0.094(wacc=0.074+spread=...
+NDSN,PASS,pass,
+NDSN,PASS,pass,
+NEM,ROIC <= WACC,fail,roic_below_threshold:2023:-0.001<=0.080(wacc=0.075+spread...
+NEM,ROIC <= WACC,fail,roic_below_threshold:2023:-0.001<=0.080(wacc=0.075+spread...
+NFLX,PASS,pass,
+NFLX,PASS,pass,
+NKE,PASS,pass,
+NKE,PASS,pass,
+NOC,ROIC <= WACC,fail,roic_below_threshold:2023:0.081<=0.081(wacc=0.076+spread=...
+NOC,ROIC <= WACC,fail,roic_below_threshold:2023:0.081<=0.081(wacc=0.076+spread=...
+NOW,Data Awaiting,awaiting_data,awaiting_data
+NOW,PASS,pass,
+NSC,PASS,pass,
+NSC,PASS,pass,
+NTAP,PASS,pass,
+NTAP,PASS,pass,
+NUE,PASS,pass,
+NUE,PASS,pass,
+NVDA,Piotroski < 5,fail,piotroski_below_min:4<5
+NVDA,Piotroski < 5,fail,piotroski_below_min:4<5
+NVR,Data Awaiting,awaiting_data,awaiting_data
+NVR,Data Awaiting,awaiting_data,awaiting_data
+NWS,Data Awaiting,awaiting_data,awaiting_data
+NWS,Data Awaiting,awaiting_data,awaiting_data
+NWSA,Data Awaiting,awaiting_data,awaiting_data
+NWSA,Data Awaiting,awaiting_data,awaiting_data
+NXPI,PASS,pass,
+NXPI,PASS,pass,
+ODFL,PASS,pass,
+ODFL,PASS,pass,
+OKE,PASS,pass,
+OKE,PASS,pass,
+OMC,Piotroski < 5,fail,piotroski_below_min:4<5
+OMC,Piotroski < 5,fail,piotroski_below_min:4<5
+ON,ROIC <= WACC,fail,roic_below_threshold:2025:0.008<=0.126(wacc=0.106+spread=...
+ON,ROIC <= WACC,fail,roic_below_threshold:2025:0.008<=0.126(wacc=0.106+spread=...
+ORCL,Data Awaiting,awaiting_data,awaiting_data
+ORCL,PASS,pass,
+ORLY,PASS,pass,
+ORLY,PASS,pass,
+OTIS,PASS,pass,
+OTIS,PASS,pass,
+OXY,Piotroski < 5,fail,piotroski_below_min:4<5
+OXY,Piotroski < 5,fail,piotroski_below_min:4<5
+PANW,ROIC <= WACC,fail,roic_below_threshold:2022:-0.079<=0.113(wacc=0.093+spread...
+PANW,Piotroski < 5,fail,piotroski_below_min:4<5
+PAYX,Data Awaiting,awaiting_data,awaiting_data
+PAYX,PASS,pass,
+PCAR,Data Awaiting,awaiting_data,awaiting_data
+PCAR,Data Awaiting,awaiting_data,awaiting_data
+PEP,PASS,pass,
+PEP,PASS,pass,
+PFE,ROIC <= WACC,fail,roic_below_threshold:2025:0.067<=0.098(wacc=0.078+spread=...
+PFE,ROIC <= WACC,fail,roic_below_threshold:2025:0.067<=0.098(wacc=0.078+spread=...
+PG,PASS,pass,
+PG,PASS,pass,
+PH,PASS,pass,
+PH,PASS,pass,
+PHM,Data Awaiting,awaiting_data,awaiting_data
+PHM,Data Awaiting,awaiting_data,awaiting_data
+PKG,Piotroski < 5,fail,piotroski_below_min:4<5
+PKG,Piotroski < 5,fail,piotroski_below_min:4<5
+PLTR,Data Awaiting,awaiting_data,awaiting_data
+PLTR,ROIC <= WACC,fail,roic_below_threshold:2024:0.105<=0.113(wacc=0.093+spread=...
+PM,PASS,pass,
+PM,PASS,pass,
+PNR,PASS,pass,
+PNR,PASS,pass,
+PODD,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+PODD,Red Flag Combo,fail,red_flag_combo:auditor_change+cfo_departure
+POOL,PASS,pass,
+POOL,PASS,pass,
+PPG,PASS,pass,
+PPG,PASS,pass,
+PSKY,Data Awaiting,awaiting_data,awaiting_data
+PSKY,Data Awaiting,awaiting_data,awaiting_data
+PSX,Data Awaiting,awaiting_data,awaiting_data
+PSX,Data Awaiting,awaiting_data,awaiting_data
+PTC,ROIC <= WACC,fail,roic_below_threshold:2024:0.104<=0.113(wacc=0.093+spread=...
+PTC,ROIC <= WACC,fail,roic_below_threshold:2024:0.104<=0.113(wacc=0.093+spread=...
+PWR,PASS,pass,
+PWR,PASS,pass,
+Q,Data Awaiting,awaiting_data,awaiting_data
+Q,Data Awaiting,awaiting_data,awaiting_data
+QCOM,PASS,pass,
+QCOM,PASS,pass,
+RCL,ROIC <= WACC,fail,roic_below_threshold:2023:0.091<=0.094(wacc=0.074+spread=...
+RCL,ROIC <= WACC,fail,roic_below_threshold:2023:0.091<=0.094(wacc=0.074+spread=...
+REGN,PASS,pass,
+REGN,PASS,pass,
+RL,PASS,pass,
+RL,PASS,pass,
+RMD,PASS,pass,
+RMD,PASS,pass,
+ROK,PASS,pass,
+ROK,PASS,pass,
+ROL,Data Awaiting,awaiting_data,awaiting_data
+ROL,PASS,pass,
+ROP,ROIC <= WACC,fail,roic_below_threshold:2025:0.062<=0.113(wacc=0.093+spread=...
+ROP,ROIC <= WACC,fail,roic_below_threshold:2025:0.062<=0.113(wacc=0.093+spread=...
+ROST,PASS,pass,
+ROST,PASS,pass,
+RSG,PASS,pass,
+RSG,PASS,pass,
+RTX,ROIC <= WACC,fail,roic_below_threshold:2024:0.058<=0.081(wacc=0.076+spread=...
+RTX,ROIC <= WACC,fail,roic_below_threshold:2024:0.058<=0.081(wacc=0.076+spread=...
+RVTY,Data Awaiting,awaiting_data,awaiting_data
+RVTY,Data Awaiting,awaiting_data,awaiting_data
+SATS,Piotroski < 5,fail,piotroski_below_min:1<5
+SATS,Piotroski < 5,fail,piotroski_below_min:1<5
+SBUX,Piotroski < 5,fail,piotroski_below_min:3<5
+SBUX,Piotroski < 5,fail,piotroski_below_min:3<5
+SHW,PASS,pass,
+SHW,PASS,pass,
+SJM,Piotroski < 5,fail,piotroski_below_min:4<5
+SJM,Piotroski < 5,fail,piotroski_below_min:4<5
+SLB,Data Awaiting,awaiting_data,awaiting_data
+SLB,Data Awaiting,awaiting_data,awaiting_data
+SMCI,Red Flag Combo,fail,cfo_ni_below:0.33<0.85
+SMCI,Piotroski < 5,fail,piotroski_below_min:4<5
+SNA,Data Awaiting,awaiting_data,awaiting_data
+SNA,Data Awaiting,awaiting_data,awaiting_data
+SNDK,Data Awaiting,awaiting_data,awaiting_data
+SNDK,Data Awaiting,awaiting_data,awaiting_data
+SNPS,Piotroski < 5,fail,piotroski_below_min:3<5
+SNPS,Piotroski < 5,fail,piotroski_below_min:3<5
+SOLV,Data Awaiting,awaiting_data,awaiting_data
+SOLV,Data Awaiting,awaiting_data,awaiting_data
+STE,ROIC <= WACC,fail,roic_below_threshold:2025:0.072<=0.095(wacc=0.075+spread=...
+STE,ROIC <= WACC,fail,roic_below_threshold:2025:0.072<=0.095(wacc=0.075+spread=...
+STLD,PASS,pass,
+STLD,PASS,pass,
+STX,ROIC <= WACC,fail,roic_below_threshold:2023:-0.140<=0.120(wacc=0.100+spread...
+STX,ROIC <= WACC,fail,roic_below_threshold:2023:-0.140<=0.120(wacc=0.100+spread...
+STZ,Data Awaiting,awaiting_data,awaiting_data
+STZ,Data Awaiting,awaiting_data,awaiting_data
+SW,Data Awaiting,awaiting_data,awaiting_data
+SW,Data Awaiting,awaiting_data,awaiting_data
+SWK,ROIC <= WACC,fail,roic_below_threshold:2025:0.031<=0.082(wacc=0.077+spread=...
+SWK,ROIC <= WACC,fail,roic_below_threshold:2025:0.031<=0.082(wacc=0.077+spread=...
+SWKS,ROIC <= WACC,fail,roic_below_threshold:2025:0.079<=0.126(wacc=0.106+spread=...
+SWKS,ROIC <= WACC,fail,roic_below_threshold:2025:0.079<=0.126(wacc=0.106+spread=...
+SYK,PASS,pass,
+SYK,PASS,pass,
+SYY,PASS,pass,
+SYY,PASS,pass,
+T,ROIC <= WACC,fail,roic_below_threshold:2024:0.058<=0.074(wacc=0.054+spread=...
+T,ROIC <= WACC,fail,roic_below_threshold:2024:0.058<=0.074(wacc=0.054+spread=...
+TAP,Piotroski < 5,fail,piotroski_below_min:3<5
+TAP,Piotroski < 5,fail,piotroski_below_min:3<5
+TDG,Piotroski < 5,fail,piotroski_below_min:4<5
+TDG,Piotroski < 5,fail,piotroski_below_min:4<5
+TDY,ROIC <= WACC,fail,roic_below_threshold:2025:0.081<=0.099(wacc=0.079+spread=...
+TDY,ROIC <= WACC,fail,roic_below_threshold:2025:0.081<=0.099(wacc=0.079+spread=...
+TECH,ROIC <= WACC,fail,roic_below_threshold:2025:0.039<=0.102(wacc=0.082+spread=...
+TECH,ROIC <= WACC,fail,roic_below_threshold:2025:0.039<=0.102(wacc=0.082+spread=...
+TEL,PASS,pass,
+TEL,PASS,pass,
+TER,Data Awaiting,awaiting_data,awaiting_data
+TER,PASS,pass,
+TGT,PASS,pass,
+TGT,PASS,pass,
+TJX,PASS,pass,
+TJX,PASS,pass,
+TKO,Data Awaiting,awaiting_data,awaiting_data
+TKO,Data Awaiting,awaiting_data,awaiting_data
+TMO,ROIC <= WACC,fail,roic_below_threshold:2025:0.087<=0.102(wacc=0.082+spread=...
+TMO,ROIC <= WACC,fail,roic_below_threshold:2025:0.087<=0.102(wacc=0.082+spread=...
+TMUS,PASS,pass,
+TMUS,PASS,pass,
+TPL,Data Awaiting,awaiting_data,awaiting_data
+TPL,PASS,pass,
+TPR,PASS,pass,
+TPR,PASS,pass,
+TRGP,PASS,pass,
+TRGP,PASS,pass,
+TRMB,ROIC <= WACC,fail,roic_below_threshold:2025:0.070<=0.099(wacc=0.079+spread=...
+TRMB,ROIC <= WACC,fail,roic_below_threshold:2025:0.070<=0.099(wacc=0.079+spread=...
+TSCO,PASS,pass,
+TSCO,PASS,pass,
+TSLA,ROIC <= WACC,fail,roic_below_threshold:2025:0.063<=0.114(wacc=0.094+spread=...
+TSLA,ROIC <= WACC,fail,roic_below_threshold:2025:0.063<=0.114(wacc=0.094+spread=...
+TSN,Piotroski < 5,fail,piotroski_below_min:4<5
+TSN,Piotroski < 5,fail,piotroski_below_min:4<5
+TT,PASS,pass,
+TT,PASS,pass,
+TTD,Data Awaiting,awaiting_data,awaiting_data
+TTD,Piotroski < 5,fail,piotroski_below_min:4<5
+TTWO,Data Awaiting,awaiting_data,awaiting_data
+TTWO,Piotroski < 5,fail,piotroski_below_min:3<5
+TXN,PASS,pass,
+TXN,PASS,pass,
+TXT,Data Awaiting,awaiting_data,awaiting_data
+TXT,Data Awaiting,awaiting_data,awaiting_data
+TYL,ROIC <= WACC,fail,roic_below_threshold:2025:0.091<=0.113(wacc=0.093+spread=...
+TYL,ROIC <= WACC,fail,roic_below_threshold:2025:0.091<=0.113(wacc=0.093+spread=...
+UAL,PASS,pass,
+UAL,PASS,pass,
+UBER,ROIC <= WACC,fail,roic_below_threshold:2023:0.070<=0.072(wacc=0.067+spread=...
+UBER,ROIC <= WACC,fail,roic_below_threshold:2023:0.070<=0.072(wacc=0.067+spread=...
+UHS,PASS,pass,
+UHS,PASS,pass,
+ULTA,Data Awaiting,awaiting_data,awaiting_data
+ULTA,PASS,pass,
+UNH,PASS,pass,
+UNH,PASS,pass,
+UNP,PASS,pass,
+UNP,PASS,pass,
+UPS,PASS,pass,
+UPS,PASS,pass,
+URI,Piotroski < 5,fail,piotroski_below_min:4<5
+URI,Piotroski < 5,fail,piotroski_below_min:4<5
+VLO,PASS,pass,
+VLO,PASS,pass,
+VLTO,Data Awaiting,awaiting_data,awaiting_data
+VLTO,Data Awaiting,awaiting_data,awaiting_data
+VMC,PASS,pass,
+VMC,PASS,pass,
+VRSK,PASS,pass,
+VRSK,PASS,pass,
+VRSN,Data Awaiting,awaiting_data,awaiting_data
+VRSN,ROIC <= WACC,fail,roic_below_threshold:2025:-1.321<=0.127(wacc=0.107+spread...
+VRT,PASS,pass,
+VRT,PASS,pass,
+VRTX,Data Awaiting,awaiting_data,awaiting_data
+VRTX,ROIC <= WACC,fail,roic_below_threshold:2025:-0.052<=0.105(wacc=0.085+spread...
+VTRS,Piotroski < 5,fail,piotroski_below_min:4<5
+VTRS,Piotroski < 5,fail,piotroski_below_min:4<5
+VZ,PASS,pass,
+VZ,PASS,pass,
+WAB,ROIC <= WACC,fail,roic_below_threshold:2025:0.087<=0.088(wacc=0.083+spread=...
+WAB,ROIC <= WACC,fail,roic_below_threshold:2025:0.087<=0.088(wacc=0.083+spread=...
+WAT,PASS,pass,
+WAT,PASS,pass,
+WBD,ROIC <= WACC,fail,roic_below_threshold:2025:0.005<=0.091(wacc=0.071+spread=...
+WBD,ROIC <= WACC,fail,roic_below_threshold:2025:0.005<=0.091(wacc=0.071+spread=...
+WDAY,ROIC <= WACC,fail,roic_below_threshold:2025:0.100<=0.113(wacc=0.093+spread=...
+WDAY,ROIC <= WACC,fail,roic_below_threshold:2025:0.100<=0.113(wacc=0.093+spread=...
+WDC,ROIC <= WACC,fail,roic_below_threshold:2024:-0.013<=0.117(wacc=0.097+spread...
+WDC,ROIC <= WACC,fail,roic_below_threshold:2024:-0.013<=0.117(wacc=0.097+spread...
+WM,PASS,pass,
+WM,PASS,pass,
+WMB,PASS,pass,
+WMB,PASS,pass,
+WMT,PASS,pass,
+WMT,PASS,pass,
+WSM,Data Awaiting,awaiting_data,awaiting_data
+WSM,Data Awaiting,awaiting_data,awaiting_data
+WST,PASS,pass,
+WST,PASS,pass,
+WYNN,PASS,pass,
+WYNN,PASS,pass,
+XOM,Piotroski < 5,fail,piotroski_below_min:4<5
+XOM,Piotroski < 5,fail,piotroski_below_min:4<5
+XYL,ROIC <= WACC,fail,roic_below_threshold:2024:0.076<=0.082(wacc=0.077+spread=...
+XYL,ROIC <= WACC,fail,roic_below_threshold:2024:0.076<=0.082(wacc=0.077+spread=...
+YUM,PASS,pass,
+YUM,PASS,pass,
+ZBH,ROIC <= WACC,fail,roic_below_threshold:2025:0.071<=0.095(wacc=0.075+spread=...
+ZBH,ROIC <= WACC,fail,roic_below_threshold:2025:0.071<=0.095(wacc=0.075+spread=...
+ZBRA,Piotroski < 5,fail,piotroski_below_min:4<5
+ZBRA,Piotroski < 5,fail,piotroski_below_min:4<5
+ZTS,PASS,pass,
+ZTS,PASS,pass,

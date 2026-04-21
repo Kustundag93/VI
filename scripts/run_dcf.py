@@ -10,15 +10,11 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
-from pathlib import Path
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
-from vi.api.sector import get_sector_wacc                   # noqa: E402
-from vi.db.connection import connect                        # noqa: E402
+from vi.api import get_sector_wacc                   # noqa: E402
+from vi.db import connect                        # noqa: E402
 from vi.valuation import (                                  # noqa: E402
     DCFAssumptions, MOAT_CAP_YEARS, compute_dcf,
     get_risk_free_rate, infer_base_fcf, infer_initial_growth,

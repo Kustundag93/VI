@@ -15,18 +15,15 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
 from vi.config import DATA_DIR                                              # noqa: E402
-from vi.db.connection import connect                                        # noqa: E402
+from vi.db import connect                                        # noqa: E402
 from vi.format import fmt_pct as _pct                                       # noqa: E402
 from vi.validation.pit_filter import pit_stage_a_passers                    # noqa: E402
 from vi.validation.walk_forward import (                                    # noqa: E402

@@ -6,15 +6,11 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
-from pathlib import Path
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
-from vi.api.prices import get_latest_price                 # noqa: E402
-from vi.db.connection import connect                       # noqa: E402
+from vi.api import get_latest_price                 # noqa: E402
+from vi.db import connect                       # noqa: E402
 from vi.valuation.relative import compute_relative_valuation  # noqa: E402
 
 log = logging.getLogger(__name__)

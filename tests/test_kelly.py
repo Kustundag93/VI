@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 from vi.kelly import (
     KELLY_MATRIX, MIN_CONVICTION, PORTFOLIO_CAP,
     suggest_position_size, suggest_size_from_thesis,

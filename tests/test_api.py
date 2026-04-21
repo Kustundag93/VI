@@ -15,7 +15,7 @@ from vi.api import (
     get_sec_events, get_sector_metric, get_sector_wacc,
     has_auditor_change_since, has_cfo_departure_since, has_restatement_since,
 )
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 
 
 @pytest.fixture

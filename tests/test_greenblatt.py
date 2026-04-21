@@ -143,3 +143,22 @@ def test_classical_roic_negative_ebit_produces_negative_roic():
     r = compute_classical_roic(t, HEALTHY_TM1, HEALTHY_TM2, 2023)
     assert r is not None
     assert r.roic < 0
+
+
+def test_classical_roic_missing_short_term_debt_treated_as_zero():
+    # ABNB 2022-2024: tag resolver short_term_debt bulamaz; sıfır kabul edilmeli
+    t = {k: v for k, v in HEALTHY_T.items() if k != "short_term_debt"}
+    tm1 = {k: v for k, v in HEALTHY_TM1.items() if k != "short_term_debt"}
+    tm2 = {k: v for k, v in HEALTHY_TM2.items() if k != "short_term_debt"}
+    r = compute_classical_roic(t, tm1, tm2, 2023)
+    assert r is not None
+    # IC_t = 800 + 300 + 0 - 100 = 1000 (STD=0 varsayımı)
+    assert r.invested_capital_t == pytest.approx(1000.0)
+
+
+def test_greenblatt_missing_short_term_debt_treated_as_zero():
+    data = {k: v for k, v in HEALTHY_T.items() if k != "short_term_debt"}
+    r = compute_greenblatt_roc(data, 2023)
+    assert r is not None
+    # NWC = (500-100) - (250-0) = 400 - 250 = 150
+    assert r.nwc == pytest.approx(150.0)

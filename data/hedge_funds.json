@@ -1,0 +1,285 @@
+{
+  "_comment": "Value-oriented active institutional managers, 40 fonluk liste. CIK'ler SEC EDGAR full-text search ile doğrulandı (scripts/find_hedge_fund_cik.py). Güncelleme: 2026-04-21.",
+  "funds": [
+    {
+      "cik": 1067983,
+      "slug": "Berkshire_Hathaway",
+      "name": "Berkshire Hathaway Inc",
+      "manager": "Warren Buffett",
+      "style": "Wide-moat quality, long-term"
+    },
+    {
+      "cik": 1103804,
+      "slug": "Viking_Global",
+      "name": "Viking Global Investors LP",
+      "manager": "Andreas Halvorsen",
+      "style": "Quality-growth, tiger cub"
+    },
+    {
+      "cik": 1061165,
+      "slug": "Lone_Pine_Capital",
+      "name": "Lone Pine Capital LLC",
+      "manager": "Stephen Mandel",
+      "style": "Quality concentrated, tiger cub"
+    },
+    {
+      "cik": 1164833,
+      "slug": "Hotchkis_Wiley",
+      "name": "Hotchkis & Wiley Capital Management LLC",
+      "manager": "Hotchkis & Wiley team",
+      "style": "Deep value"
+    },
+    {
+      "cik": 1377581,
+      "slug": "First_Pacific_Advisors",
+      "name": "First Pacific Advisors LP",
+      "manager": "FPA team",
+      "style": "Contrarian value"
+    },
+    {
+      "cik": 1336528,
+      "slug": "Pershing_Square",
+      "name": "Pershing Square Capital Management",
+      "manager": "Bill Ackman",
+      "style": "Activist concentrated"
+    },
+    {
+      "cik": 1656456,
+      "slug": "Appaloosa",
+      "name": "Appaloosa LP",
+      "manager": "David Tepper",
+      "style": "Distressed + macro value"
+    },
+    {
+      "cik": 1418814,
+      "slug": "ValueAct",
+      "name": "ValueAct Holdings LP",
+      "manager": "Mason Morfit",
+      "style": "Constructive activist"
+    },
+    {
+      "cik": 1040273,
+      "slug": "Third_Point",
+      "name": "Third Point LLC",
+      "manager": "Dan Loeb",
+      "style": "Event-driven value"
+    },
+    {
+      "cik": 1720792,
+      "slug": "Ruane_Cunniff",
+      "name": "Ruane, Cunniff & Goldfarb LP (Sequoia Fund)",
+      "manager": "Sequoia team",
+      "style": "Buffett-style concentrated"
+    },
+    {
+      "cik": 1649339,
+      "slug": "Scion_Asset_Management",
+      "name": "Scion Asset Management LLC",
+      "manager": "Michael Burry",
+      "style": "Contrarian deep value"
+    },
+    {
+      "cik": 1061768,
+      "slug": "Baupost_Group",
+      "name": "Baupost Group LLC",
+      "manager": "Seth Klarman",
+      "style": "Margin-of-safety classic"
+    },
+    {
+      "cik": 1489933,
+      "slug": "Greenlight_Capital",
+      "name": "DME Capital Management LP (Greenlight)",
+      "manager": "David Einhorn",
+      "style": "Value long/short"
+    },
+    {
+      "cik": 813917,
+      "slug": "Harris_Associates",
+      "name": "Harris Associates LP (Oakmark)",
+      "manager": "Bill Nygren / David Herro",
+      "style": "Value mutual fund"
+    },
+    {
+      "cik": 1112520,
+      "slug": "Akre_Capital",
+      "name": "Akre Capital Management LLC",
+      "manager": "Chuck Akre / John Neff",
+      "style": "Moat-focused compounders"
+    },
+    {
+      "cik": 1167483,
+      "slug": "Tiger_Global",
+      "name": "Tiger Global Management LLC",
+      "manager": "Chase Coleman",
+      "style": "Quality growth concentrated"
+    },
+    {
+      "cik": 1345471,
+      "slug": "Trian_Fund",
+      "name": "Trian Fund Management LP",
+      "manager": "Nelson Peltz",
+      "style": "Operational activist"
+    },
+    {
+      "cik": 1517137,
+      "slug": "Starboard_Value",
+      "name": "Starboard Value LP",
+      "manager": "Jeff Smith",
+      "style": "Smid-cap activist"
+    },
+    {
+      "cik": 921669,
+      "slug": "Icahn_Capital",
+      "name": "Icahn Carl C",
+      "manager": "Carl Icahn",
+      "style": "Deep activist"
+    },
+    {
+      "cik": 1034524,
+      "slug": "Polen_Capital",
+      "name": "Polen Capital Management LLC",
+      "manager": "Polen team",
+      "style": "Quality growth concentrated"
+    },
+    {
+      "cik": 732905,
+      "slug": "Tweedy_Browne",
+      "name": "Tweedy, Browne Co LLC",
+      "manager": "Tweedy Browne team",
+      "style": "Ben Graham ekolü"
+    },
+    {
+      "cik": 905567,
+      "slug": "Yacktman_Asset",
+      "name": "Yacktman Asset Management LP",
+      "manager": "Don Yacktman",
+      "style": "Quality value"
+    },
+    {
+      "cik": 1135730,
+      "slug": "Coatue_Management",
+      "name": "Coatue Management LLC",
+      "manager": "Philippe Laffont",
+      "style": "Tech-heavy quality-growth"
+    },
+    {
+      "cik": 934639,
+      "slug": "Maverick_Capital",
+      "name": "Maverick Capital Ltd",
+      "manager": "Lee Ainslie",
+      "style": "L/S quality, tiger cub"
+    },
+    {
+      "cik": 1998597,
+      "slug": "Jana_Partners",
+      "name": "JANA Partners Management LP",
+      "manager": "Barry Rosenstein",
+      "style": "Event-driven activist"
+    },
+    {
+      "cik": 1791786,
+      "slug": "Elliott_Investment",
+      "name": "Elliott Investment Management LP",
+      "manager": "Paul Singer",
+      "style": "Multi-strategy activist"
+    },
+    {
+      "cik": 1641864,
+      "slug": "Giverny_Capital",
+      "name": "Giverny Capital Inc",
+      "manager": "François Rochon",
+      "style": "Buffett disciple, concentrated"
+    },
+    {
+      "cik": 1387366,
+      "slug": "Ensemble_Capital",
+      "name": "Ensemble Capital Management LLC",
+      "manager": "Sean Stannard-Stockton",
+      "style": "Moat + quality"
+    },
+    {
+      "cik": 859804,
+      "slug": "Wedgewood_Partners",
+      "name": "Wedgewood Partners Inc",
+      "manager": "David Rolfe",
+      "style": "Focused quality value"
+    },
+    {
+      "cik": 807985,
+      "slug": "Southeastern_Asset",
+      "name": "Southeastern Asset Management Inc (Longleaf)",
+      "manager": "Mason Hawkins",
+      "style": "Concentrated value"
+    },
+    {
+      "cik": 1135778,
+      "slug": "Miller_Value",
+      "name": "Miller Value Partners LLC",
+      "manager": "Bill Miller",
+      "style": "Deep value, ex-Legg Mason"
+    },
+    {
+      "cik": 1427008,
+      "slug": "Smead_Capital",
+      "name": "Smead Capital Management Inc",
+      "manager": "Bill Smead",
+      "style": "Contrarian value"
+    },
+    {
+      "cik": 1351950,
+      "slug": "Findlay_Park",
+      "name": "Findlay Park Partners LLP",
+      "manager": "Findlay Park team",
+      "style": "UK-based US quality"
+    },
+    {
+      "cik": 915191,
+      "slug": "Fairfax_Financial",
+      "name": "Fairfax Financial Holdings Ltd",
+      "manager": "Prem Watsa",
+      "style": "Canadian Buffett-style insurance holdco"
+    },
+    {
+      "cik": 200217,
+      "slug": "Dodge_Cox",
+      "name": "Dodge & Cox",
+      "manager": "Dodge & Cox team",
+      "style": "Value mutual fund classic"
+    },
+    {
+      "cik": 883965,
+      "slug": "Weitz_Investment",
+      "name": "Weitz Investment Management Inc",
+      "manager": "Wally Weitz",
+      "style": "Value, Buffett disciple"
+    },
+    {
+      "cik": 1217541,
+      "slug": "Diamond_Hill",
+      "name": "Diamond Hill Capital Management Inc",
+      "manager": "Diamond Hill team",
+      "style": "Value boutique"
+    },
+    {
+      "cik": 936753,
+      "slug": "Ariel_Investments",
+      "name": "Ariel Investments LLC",
+      "manager": "John Rogers",
+      "style": "Small/mid-cap value"
+    },
+    {
+      "cik": 1466153,
+      "slug": "Artisan_Partners",
+      "name": "Artisan Partners Limited Partnership",
+      "manager": "Artisan multi-team",
+      "style": "Multi-strategy (value + quality sleeves)"
+    },
+    {
+      "cik": 1096343,
+      "slug": "Markel_Group",
+      "name": "Markel Group Inc",
+      "manager": "Tom Gayner",
+      "style": "Berkshire-lite insurance holdco"
+    }
+  ]
+}

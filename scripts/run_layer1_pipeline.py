@@ -12,16 +12,13 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
+import _bootstrap  # noqa: F401
 
 from vi.config import DATA_DIR                              # noqa: E402
-from vi.db.connection import connect                        # noqa: E402
+from vi.db import connect                        # noqa: E402
 from vi.format import fmt_pct                                # noqa: E402
 from vi.pipeline import DEFAULT_TOP_N, RANKING_METHODS, run_layer1_pipeline  # noqa: E402
 from vi.scheduler.freshness import get_data_freshness       # noqa: E402

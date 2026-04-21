@@ -9,7 +9,7 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from vi.db.schema import SCHEMA_SQL
+from vi.db import SCHEMA_SQL
 
 
 def make_temp_db() -> sqlite3.Connection:

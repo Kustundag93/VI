@@ -138,16 +138,32 @@ def test_item4_missing_valuations_blocks():
     assert "Eksik" in item4.detail
 
 
-def test_item5_no_catalyst_blocks():
+def test_item5_no_catalyst_blocks_narrow_moat():
+    """Ders 6: narrow moat + catalyst yok → Klarman kuralı, block.
+    (Wide moat ise 'time is catalyst' implicit geçer — ayrı test var.)
+    """
     conn = _temp_db()
-    thesis = _make_thesis(catalyst_ids=[])
+    thesis = _make_thesis(catalyst_ids=[], moat_tier="narrow")
     result = run_decision_checklist(conn, thesis)
     item5 = next(i for i in result.items if i.item_number == 5)
     assert item5.passed is False
-    assert "catalyst_ids" in item5.detail.lower() or "catalyst" in item5.detail.lower()
+    assert "catalyst" in item5.detail.lower() or "klarman" in item5.detail.lower()
 
 
-def test_item5_realized_catalyst_fails():
+def test_item5_wide_moat_implicit_catalyst_passes():
+    """Ders 6: wide moat + catalyst yok → Buffett 'time is catalyst' OK."""
+    conn = _temp_db()
+    thesis = _make_thesis(catalyst_ids=[], moat_tier="wide")
+    result = run_decision_checklist(conn, thesis)
+    item5 = next(i for i in result.items if i.item_number == 5)
+    assert item5.passed is True
+    assert ("time" in item5.detail.lower()
+            or "buffett" in item5.detail.lower()
+            or "implicit" in item5.detail.lower())
+
+
+def test_item5_realized_catalyst_narrow_moat_blocks():
+    """Realized catalyst aktif değil + narrow moat → implicit yok → block."""
     conn = _temp_db()
     c = Catalyst(
         ticker="X", catalyst_type="earnings_normalization",
@@ -157,11 +173,10 @@ def test_item5_realized_catalyst_fails():
         status="realized", resolved_date="2026-06-01",
     )
     cid = save_catalyst(conn, c)
-    thesis = _make_thesis(catalyst_ids=[cid])
+    thesis = _make_thesis(catalyst_ids=[cid], moat_tier="narrow")
     result = run_decision_checklist(conn, thesis)
     item5 = next(i for i in result.items if i.item_number == 5)
     assert item5.passed is False
-    assert "aktif değil" in item5.detail
 
 
 def test_item6_no_moat_blocks():
