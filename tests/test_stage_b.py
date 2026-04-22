@@ -234,9 +234,9 @@ def _seed_company_row(conn, ticker, sector="Information Technology"):
 
 
 def test_sector_stratified_default():
-    """Default behavior: sector_stratified=True."""
+    """Default (sector_internal): büyük sektörler kendi içinde, küçükler fallback."""
     conn = _temp_db()
-    # 5 IT, 2 Finance companies → IT uses sector, Finance falls back to universe
+    # 5 IT, 2 Finance companies → IT sector_internal, FIN universe_fallback
     for i in range(5):
         t = f"IT{i}"
         _seed_company_row(conn, t, sector="Information Technology")
@@ -250,38 +250,50 @@ def test_sector_stratified_default():
     results = compute_stage_b_scores(conn, [f"IT{i}" for i in range(5)] + [f"FIN{i}" for i in range(2)])
     by_ticker = {r.ticker: r for r in results}
 
-    # IT sector has 5 >= min_sector_size → 'sector' normalization
+    # IT sector has 5 >= min_sector_size → sector_internal composite
     assert by_ticker["IT0"].sector == "Information Technology"
-    assert by_ticker["IT0"].normalization == "sector"
-    # Financials has only 2 < 5 → 'universe' fallback
+    assert by_ticker["IT0"].normalization == "sector_internal"
+    assert by_ticker["IT0"].sector_rank is not None
+    assert by_ticker["IT0"].sector_peer_count == 5
+    # Financials has only 2 < 5 → universe_fallback
     assert by_ticker["FIN0"].sector == "Financials"
-    assert by_ticker["FIN0"].normalization == "universe"
+    assert by_ticker["FIN0"].normalization == "universe_fallback"
+    assert by_ticker["FIN0"].sector_rank is None
+    # Küçük sektörün peer count bilgi olarak yazılmalı
+    assert by_ticker["FIN0"].sector_peer_count == 2
 
 
 def test_sector_stratified_disabled():
+    """sector_stratified=False → dim audit evren bazında; composite yine
+    sector_internal default'a tabi (orthogonal flags)."""
     conn = _temp_db()
     _seed_company_row(conn, "A")
     _seed_strong_company(conn, "A")
     _seed_company_row(conn, "B")
     _seed_strong_company(conn, "B")
     conn.commit()
+    # 2 IT şirketi → default min_sector_size=5'in altında → universe_fallback
     results = compute_stage_b_scores(
         conn, ["A", "B"], sector_stratified=False,
     )
     for r in results:
-        assert r.normalization == "universe"
-        assert r.sector is None
+        assert r.sector == "Information Technology"
+        # sector_stratified=False dim audit'i evren yaptığı için burada sector tutulur
+        # ama dim audit universe-wide. Composite küçük sektörden universe_fallback'e düştü.
+        assert r.normalization == "universe_fallback"
 
 
 def test_sector_stratified_no_sector_in_db():
-    """Ticker'ın companies kaydı yoksa sector None → universe fallback."""
+    """Ticker'ın companies kaydı yoksa sector None → universe_fallback."""
     conn = _temp_db()
     _seed_strong_company(conn, "NO_META")
     # No companies row for NO_META
     conn.commit()
     results = compute_stage_b_scores(conn, ["NO_META"])
     assert results[0].sector is None
-    assert results[0].normalization == "universe"
+    # Sektör yok + default sector_internal → universe_fallback
+    assert results[0].normalization == "universe_fallback"
+    assert results[0].sector_rank is None
 
 
 def test_sector_peers_affect_percentile():
@@ -315,12 +327,13 @@ def test_min_sector_size_override():
         _seed_company_row(conn, t, sector="Small Sector")
         _seed_strong_company(conn, t)
     conn.commit()
-    # Default min 5 → fallback universe
+    # Default min 5 → universe_fallback
     r_default = compute_stage_b_scores(conn, ["S0", "S1"])
-    assert r_default[0].normalization == "universe"
-    # min=2 → sector kullanılır
+    assert r_default[0].normalization == "universe_fallback"
+    # min=2 → sector_internal
     r_small = compute_stage_b_scores(conn, ["S0", "S1"], min_sector_size=2)
-    assert r_small[0].normalization == "sector"
+    assert r_small[0].normalization == "sector_internal"
+    assert r_small[0].sector_peer_count == 2
 
 
 # ---- Persistence (run_stage_b) ----
@@ -493,3 +506,154 @@ def test_compounder_bonus_no_signal_unchanged():
     assert mid2.kalite.score is not None
     # compounder_signal metric_values'a eklenmemeli
     assert "compounder_signal" not in mid2.kalite.metric_values
+
+
+# ---- Sprint 3: sektör-içi ranking (sector_internal) ----------------------
+
+def test_ranking_mode_universe_explicit():
+    """ranking_mode='universe' → tüm evren tek havuzda rank, sector_rank None."""
+    conn = _temp_db()
+    # IT 3 ticker + FIN 3 ticker (yeterli olsa da universe modda bucketlanmaz)
+    for i in range(3):
+        _seed_company_row(conn, f"IT{i}", sector="Information Technology")
+        _seed_strong_company(conn, f"IT{i}")
+    for i in range(3):
+        _seed_company_row(conn, f"FIN{i}", sector="Financials")
+        _seed_strong_company(conn, f"FIN{i}")
+    conn.commit()
+    tickers = [f"IT{i}" for i in range(3)] + [f"FIN{i}" for i in range(3)]
+    results = compute_stage_b_scores(
+        conn, tickers, ranking_mode="universe", min_sector_size=2,
+    )
+    for r in results:
+        assert r.normalization == "universe"
+        assert r.sector_rank is None
+        assert r.sector_peer_count is None
+
+
+def test_sector_internal_rank_within_sector():
+    """Sector_internal: aynı rank evren yerine sektör içinde dağıtılır."""
+    conn = _temp_db()
+    # 5 IT ticker — sektör için yeterli peer
+    for i in range(5):
+        _seed_company_row(conn, f"IT{i}", sector="Information Technology")
+        _seed_strong_company(conn, f"IT{i}")
+    # NI'yi farklılaştırarak EY farklılaştır — IT0 en yüksek NI → en yüksek EY
+    conn.execute("UPDATE fundamentals SET value=200 WHERE ticker='IT0' AND concept='net_income' AND fiscal_year=2023")
+    conn.execute("UPDATE fundamentals SET value=50 WHERE ticker='IT4' AND concept='net_income' AND fiscal_year=2023")
+    conn.commit()
+
+    results = compute_stage_b_scores(conn, [f"IT{i}" for i in range(5)], min_sector_size=5)
+    by_t = {r.ticker: r for r in results}
+
+    # Tüm IT ticker'ları sector_internal, peer_count=5, sector_rank 1-5
+    for i in range(5):
+        assert by_t[f"IT{i}"].normalization == "sector_internal"
+        assert by_t[f"IT{i}"].sector_peer_count == 5
+        assert 1 <= by_t[f"IT{i}"].sector_rank <= 5
+
+    # Sektör içinde unique rank'ler (1..5)
+    ranks = sorted(by_t[f"IT{i}"].sector_rank for i in range(5))
+    assert ranks == [1, 2, 3, 4, 5]
+    # En yüksek NI → en iyi EY → en iyi composite (tüm ROC eşit seedlendiği için)
+    assert by_t["IT0"].sector_rank < by_t["IT4"].sector_rank
+
+
+def test_sector_internal_vs_universe_different_composites():
+    """İki tane 3'er ticker'lık sektör — sector_internal'da her sektörden
+    en iyi ticker en üstte. Universe modda ise karma rank."""
+    conn = _temp_db()
+    for i in range(3):
+        _seed_company_row(conn, f"AAA{i}", sector="Sector A")
+        _seed_strong_company(conn, f"AAA{i}")
+    for i in range(3):
+        _seed_company_row(conn, f"BBB{i}", sector="Sector B")
+        _seed_strong_company(conn, f"BBB{i}")
+    # Sektör A daha yüksek NI → daha yüksek EY (universe modda A hep üstte)
+    for i in range(3):
+        conn.execute(
+            "UPDATE fundamentals SET value=? WHERE ticker=? AND concept='net_income' AND fiscal_year=2023",
+            (300 - i * 50, f"AAA{i}"),   # 300, 250, 200
+        )
+        conn.execute(
+            "UPDATE fundamentals SET value=? WHERE ticker=? AND concept='net_income' AND fiscal_year=2023",
+            (150 - i * 30, f"BBB{i}"),   # 150, 120, 90
+        )
+    conn.commit()
+
+    tickers = [f"AAA{i}" for i in range(3)] + [f"BBB{i}" for i in range(3)]
+
+    r_univ = compute_stage_b_scores(conn, tickers, ranking_mode="universe")
+    r_sec = compute_stage_b_scores(conn, tickers, ranking_mode="sector_internal", min_sector_size=3)
+
+    # Universe modda: top-3 hep AAA (en yüksek EY).
+    universe_top3 = [r.ticker for r in r_univ[:3]]
+    assert all(t.startswith("AAA") for t in universe_top3)
+
+    # Sector_internal modda: sector_rank=1 her iki sektörde de var (AAA0 ve BBB0)
+    sec_by_t = {r.ticker: r for r in r_sec}
+    assert sec_by_t["AAA0"].sector_rank == 1
+    assert sec_by_t["BBB0"].sector_rank == 1
+    # Her iki sektörün en iyisi sector_internal composite'te benzer (~1.0)
+    # Normalization sector_internal olmalı
+    for t in tickers:
+        assert sec_by_t[t].normalization == "sector_internal"
+
+
+def test_sector_internal_small_sector_fallback_pool():
+    """Küçük sektör ticker'ları universe_fallback havuzunda kendi aralarında
+    rank'lenir (büyük sektör ticker'larıyla karışmaz)."""
+    conn = _temp_db()
+    # 5 IT (büyük), 2 Energy (küçük), 3 Financials (küçük)
+    for i in range(5):
+        _seed_company_row(conn, f"IT{i}", sector="Information Technology")
+        _seed_strong_company(conn, f"IT{i}")
+    for i in range(2):
+        _seed_company_row(conn, f"EN{i}", sector="Energy")
+        _seed_strong_company(conn, f"EN{i}")
+    for i in range(3):
+        _seed_company_row(conn, f"FI{i}", sector="Financials")
+        _seed_strong_company(conn, f"FI{i}")
+    conn.commit()
+
+    tickers = (
+        [f"IT{i}" for i in range(5)]
+        + [f"EN{i}" for i in range(2)]
+        + [f"FI{i}" for i in range(3)]
+    )
+    results = compute_stage_b_scores(conn, tickers, min_sector_size=5)
+    by_t = {r.ticker: r for r in results}
+
+    # IT: sector_internal, peer=5
+    for i in range(5):
+        assert by_t[f"IT{i}"].normalization == "sector_internal"
+        assert by_t[f"IT{i}"].sector_peer_count == 5
+    # EN + FI: universe_fallback, sector_peer_count kendi sektörlerinden (info)
+    for i in range(2):
+        assert by_t[f"EN{i}"].normalization == "universe_fallback"
+        assert by_t[f"EN{i}"].sector_peer_count == 2
+    for i in range(3):
+        assert by_t[f"FI{i}"].normalization == "universe_fallback"
+        assert by_t[f"FI{i}"].sector_peer_count == 3
+
+
+def test_sector_internal_persisted_columns():
+    """sector_rank + sector_peer_count DB'ye yazılır."""
+    conn = _temp_db()
+    for i in range(5):
+        _seed_company_row(conn, f"IT{i}", sector="Information Technology")
+        _seed_strong_company(conn, f"IT{i}")
+    conn.commit()
+
+    run_stage_b(conn, [f"IT{i}" for i in range(5)], persist=True, min_sector_size=5)
+    rows = conn.execute(
+        "SELECT ticker, sector_rank, sector_peer_count, normalization "
+        "FROM stage_b_results ORDER BY sector_rank"
+    ).fetchall()
+    assert len(rows) == 5
+    for row in rows:
+        assert row["normalization"] == "sector_internal"
+        assert row["sector_peer_count"] == 5
+        assert 1 <= row["sector_rank"] <= 5
+    ranks = [r["sector_rank"] for r in rows]
+    assert sorted(ranks) == [1, 2, 3, 4, 5]

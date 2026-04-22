@@ -337,6 +337,11 @@ class BacktestConfig:
     top_n: int = 10
     rebalance_freq: str = "annual"
     min_piotroski: int = 5
+    # Sprint 3: Magic Formula rank'ı sektör içinde mi evren genelinde mi?
+    # 'sector_internal' (default) = apple-to-apple peer karşılaştırma.
+    # 'universe' = Sprint 2 baseline (tüm evren tek havuz).
+    ranking_mode: str = "sector_internal"
+    min_sector_size: int = 5
     exclude_sectors: list[str] = field(
         default_factory=lambda: list(_EXCLUDED_SECTORS_DEFAULT)
     )
@@ -352,6 +357,11 @@ class BacktestConfig:
             raise ValueError(
                 f"rebalance_freq must be one of {_REBALANCE_FREQS}, "
                 f"got {self.rebalance_freq!r}"
+            )
+        if self.ranking_mode not in ("sector_internal", "universe"):
+            raise ValueError(
+                "ranking_mode must be 'sector_internal' or 'universe', "
+                f"got {self.ranking_mode!r}"
             )
         if self.initial_capital <= 0:
             raise ValueError("initial_capital > 0 olmalı")
@@ -421,52 +431,119 @@ def _rebalance_dates(config: BacktestConfig) -> list[str]:
 
 def _score_ticker(
     conn: sqlite3.Connection, ticker: str, *,
-    ctx: PointInTimeContext, min_piotroski: int,
+    ctx: PointInTimeContext,
+    ranking_mode: str = "sector_internal",
+    min_sector_size: int = 5,
+    exclude_sectors: tuple[str, ...] = ("Financials", "Utilities", "Real Estate"),
 ) -> Optional[float]:
-    """Sprint 2: Greenblatt Magic Formula tek-ticker skoru.
+    """Sprint 2 + Sprint 3: Greenblatt Magic Formula tek-ticker skoru.
 
-    Universe-wide EY + ROC rank'ı her (conn, as_of_date) için lazy compute
-    edip cache'ler. Yüksek skor = iyi (combined_rank düşük olan yüksek skor).
-    Moat/compounder overlay (veri varsa) composite'i ±bonus ile düzeltir.
-
-    Eski Piotroski + ROIC bonus scorer'ı counterfactual (2016-2026) -3.74 pp
-    SPY-altı yapıyordu; Magic Formula +5.86 pp üstü. `min_piotroski` artık
-    scorer içinde kullanılmaz (Stage A zaten evren temizliği yaptı).
+    Universe-wide veya sektör-içi EY + ROC rank'ı her
+    (conn, as_of_date, mode) için lazy compute edip cache'ler.
+    Yüksek skor = iyi. Moat/compounder overlay skor birimindedir
+    (rank-space): moat±4, compounder±2.
     """
-    u = _build_magic_formula_cache(conn, ctx)
+    u = _build_magic_formula_cache(
+        conn, ctx,
+        ranking_mode=ranking_mode,
+        min_sector_size=min_sector_size,
+        exclude_sectors=exclude_sectors,
+    )
     return u.get(ticker)
 
 
-# Magic Formula cache: (id(conn), as_of_date) → {ticker: composite}
-_mf_cache: dict[tuple[int, str], dict[str, float]] = {}
+# Magic Formula cache: (id(conn), as_of_date, mode, min_sector_size) → {ticker: composite}
+_mf_cache: dict[tuple[int, str, str, int], dict[str, float]] = {}
+
+
+def _rank_group_bt(tickers: list[str], per: dict[str, dict]) -> dict[str, float]:
+    """Backtest için bir grup içinde rank-space skor hesapla.
+
+    Tek ticker için nötr 0 + overlay (skor sıralama için yeterli; cache
+    key ile karışmaz). 2+ ticker için -combined_rank + overlay.
+    """
+    if not tickers:
+        return {}
+    if len(tickers) == 1:
+        t = tickers[0]
+        moat = per[t].get("moat")
+        comp = per[t].get("comp")
+        moat_bonus = (moat - 3.0) * 2.0 if moat is not None else 0.0
+        comp_bonus = comp * 2.0 if comp is not None else 0.0
+        return {t: moat_bonus + comp_bonus}
+    by_ey = sorted(tickers, key=lambda t: per[t]["ey"], reverse=True)
+    by_roc = sorted(tickers, key=lambda t: per[t]["roc"], reverse=True)
+    ey_rank = {t: i for i, t in enumerate(by_ey)}
+    roc_rank = {t: i for i, t in enumerate(by_roc)}
+    N = len(tickers)
+
+    scored: dict[str, float] = {}
+    for t in tickers:
+        combined = ey_rank[t] + roc_rank[t]
+        moat = per[t].get("moat")
+        comp = per[t].get("comp")
+        moat_bonus = (moat - 3.0) * 2.0 if moat is not None else 0.0
+        comp_bonus = comp * 2.0 if comp is not None else 0.0
+        # Sprint 3 not: sektör boyutu farklı olunca -combined_rank mutlak
+        # ölçekte karşılaştırılamaz (5-ticker'lık grupta max combined=8,
+        # 50-ticker'lık grupta max combined=98). Normalize et:
+        # normalized = -combined / max_combined → [-1, 0] → overlay ekle.
+        max_combined = 2 * (N - 1)
+        normalized = -combined / max_combined
+        # Overlay değerleri rank-space'ten normalize-space'e ölçekle
+        # (~+8 / ~-6 rank → ±0.1 normalize). Pragmatik 1/20 ölçek.
+        scored[t] = normalized + (moat_bonus + comp_bonus) / 20.0
+
+    return scored
 
 
 def _build_magic_formula_cache(
     conn: sqlite3.Connection, ctx: PointInTimeContext,
+    *,
+    ranking_mode: str = "sector_internal",
+    min_sector_size: int = 5,
+    exclude_sectors: tuple[str, ...] = ("Financials", "Utilities", "Real Estate"),
 ) -> dict[str, float]:
     """PIT universe için Magic Formula composite (ticker → score).
 
-    Score semantiği: yüksek = iyi. base = -combined_rank. Moat/compounder
-    overlay skor birimindedir (rank-space): moat±4, compounder±2.
+    Score semantiği: yüksek = iyi. Sprint 3 itibarıyla iki mod:
+      - ranking_mode='sector_internal' (default): ticker'lar GICS sektöre
+        göre bucket'lanır, her bucket içinde normalize rank. Küçük sektörler
+        (< min_sector_size) universe fallback havuzunda rank'lenir.
+      - ranking_mode='universe': tüm evren tek havuz (Sprint 2 baseline).
+
+    Cache key ranking_mode + min_sector_size içerir; aynı run içinde
+    farklı modları karşılaştırma (A/B) mümkün.
     """
-    key = (id(conn), ctx.as_of_date)
+    key = (id(conn), ctx.as_of_date, ranking_mode, min_sector_size)
     if key in _mf_cache:
         return _mf_cache[key]
 
     universe = active_tickers_at(
         conn, ctx=ctx,
-        exclude_sectors=["Financials", "Utilities", "Real Estate"],
+        exclude_sectors=list(exclude_sectors),
     )
     if not universe:
         # universe_changes seed'i tarihsel değilse companies tablosundan fallback.
+        excl_placeholders = ",".join(["?"] * len(exclude_sectors)) or "''"
         rows = conn.execute(
-            """SELECT ticker FROM companies
+            f"""SELECT ticker FROM companies
                WHERE status = 'active'
-                 AND (gics_sector IS NULL OR gics_sector NOT IN
-                      ('Financials','Utilities','Real Estate'))
-               ORDER BY ticker"""
+                 AND (gics_sector IS NULL OR gics_sector NOT IN ({excl_placeholders}))
+               ORDER BY ticker""",
+            list(exclude_sectors),
         ).fetchall()
         universe = [r["ticker"] for r in rows]
+
+    # Sektör map (tek sorgu)
+    sector_map: dict[str, Optional[str]] = {}
+    if universe:
+        placeholders = ",".join(["?"] * len(universe))
+        rows = conn.execute(
+            f"SELECT ticker, gics_sector FROM companies WHERE ticker IN ({placeholders})",
+            universe,
+        ).fetchall()
+        sector_map = {r["ticker"]: r["gics_sector"] for r in rows}
 
     per: dict[str, dict] = {}
     for t in universe:
@@ -500,31 +577,30 @@ def _build_magic_formula_cache(
         _mf_cache[key] = {}
         return {}
 
-    if len(per) == 1:
-        # Tek ticker: rank anlamsız ama seçilebilir olmalı → nötr skor + overlay.
-        scored = {}
-        for t in per:
-            moat = per[t].get("moat")
-            comp = per[t].get("comp")
-            moat_bonus = (moat - 3.0) * 2.0 if moat is not None else 0.0
-            comp_bonus = comp * 2.0 if comp is not None else 0.0
-            scored[t] = moat_bonus + comp_bonus
+    if ranking_mode == "universe":
+        scored = _rank_group_bt(list(per.keys()), per)
         _mf_cache[key] = scored
         return scored
 
-    by_ey = sorted(per.keys(), key=lambda t: per[t]["ey"], reverse=True)
-    by_roc = sorted(per.keys(), key=lambda t: per[t]["roc"], reverse=True)
-    ey_rank = {t: i for i, t in enumerate(by_ey)}
-    roc_rank = {t: i for i, t in enumerate(by_roc)}
+    # sector_internal: bucket per sector, small ones fallback to universe pool.
+    by_sector: dict[Optional[str], list[str]] = {}
+    for t in per:
+        sec = sector_map.get(t)
+        by_sector.setdefault(sec, []).append(t)
+
+    large_buckets: list[list[str]] = []
+    fallback_pool: list[str] = []
+    for sec, tks in by_sector.items():
+        if sec is not None and len(tks) >= min_sector_size:
+            large_buckets.append(tks)
+        else:
+            fallback_pool.extend(tks)
 
     scored: dict[str, float] = {}
-    for t in per:
-        combined = ey_rank[t] + roc_rank[t]
-        moat = per[t].get("moat")
-        comp = per[t].get("comp")
-        moat_bonus = (moat - 3.0) * 2.0 if moat is not None else 0.0
-        comp_bonus = comp * 2.0 if comp is not None else 0.0
-        scored[t] = -combined + moat_bonus + comp_bonus
+    for bucket in large_buckets:
+        scored.update(_rank_group_bt(bucket, per))
+    if fallback_pool:
+        scored.update(_rank_group_bt(fallback_pool, per))
 
     _mf_cache[key] = scored
     return scored
@@ -605,7 +681,12 @@ def run_backtest(
 
         scored: list[tuple[str, float]] = []
         for t in universe:
-            s = _score_ticker(conn, t, ctx=ctx, min_piotroski=config.min_piotroski)
+            s = _score_ticker(
+                conn, t, ctx=ctx,
+                ranking_mode=config.ranking_mode,
+                min_sector_size=config.min_sector_size,
+                exclude_sectors=tuple(config.exclude_sectors),
+            )
             if s is not None:
                 scored.append((t, s))
         scored.sort(key=lambda x: x[1], reverse=True)

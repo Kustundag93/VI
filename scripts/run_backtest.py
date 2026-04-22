@@ -47,6 +47,14 @@ def main() -> int:
     p.add_argument("--no-benchmark", action="store_true")
     p.add_argument("--strict-pit", action="store_true",
                    help="universe_fallback_to_current'ı kapat (boş seçim olabilir)")
+    p.add_argument(
+        "--ranking-mode",
+        choices=["sector_internal", "universe"],
+        default="sector_internal",
+        help="Magic Formula rank sektör içinde mi evren genelinde mi (default sector_internal)",
+    )
+    p.add_argument("--min-sector-size", type=int, default=5,
+                   help="sector_internal için minimum peer sayısı (altı universe fallback)")
     args = p.parse_args()
 
     config = BacktestConfig(
@@ -56,14 +64,16 @@ def main() -> int:
         top_n=args.top_n,
         rebalance_freq=args.freq,
         min_piotroski=args.min_piotroski,
+        ranking_mode=args.ranking_mode,
+        min_sector_size=args.min_sector_size,
         benchmark_ticker=None if args.no_benchmark else args.benchmark,
         universe_fallback_to_current=not args.strict_pit,
     )
 
     conn = connect()
     try:
-        log.info("=== Backtest %s → %s (%s, top %d) ===",
-                 args.start, args.end, args.freq, args.top_n)
+        log.info("=== Backtest %s → %s (%s, top %d, ranking=%s) ===",
+                 args.start, args.end, args.freq, args.top_n, args.ranking_mode)
         report = run_backtest(conn, config)
     finally:
         conn.close()

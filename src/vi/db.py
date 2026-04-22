@@ -264,10 +264,12 @@ CREATE INDEX IF NOT EXISTS idx_theses_ticker_status
 CREATE TABLE IF NOT EXISTS stage_b_results (
     ticker TEXT,
     evaluation_date DATE,
-    rank INTEGER,                    -- composite_score DESC (1 = best)
+    rank INTEGER,                    -- composite_score DESC (1 = best, universe-wide)
     composite_score REAL,            -- 0-1 weighted
     sector TEXT,                     -- GICS sector (normalization context)
-    normalization TEXT,              -- 'sector' | 'universe'
+    normalization TEXT,              -- 'sector_internal' | 'universe_fallback' | 'universe' | 'sector' (legacy)
+    sector_rank INTEGER,             -- sektör içi rank (sector_internal modda doldurulur)
+    sector_peer_count INTEGER,       -- sektördeki geçerli peer sayısı
     ucuzluk_score REAL,              -- 0-1 dimension scores (None if unresolved)
     kalite_score REAL,
     finansal_saglik_score REAL,
@@ -452,6 +454,8 @@ CREATE INDEX IF NOT EXISTS idx_damodaran_datasets_lookup
 # ile kolonu kontrol eder; yoksa ADD COLUMN çalıştırır.
 _MIGRATIONS: list[tuple[str, str, str]] = [
     ("fundamentals", "filed_date", "DATE"),
+    ("stage_b_results", "sector_rank", "INTEGER"),
+    ("stage_b_results", "sector_peer_count", "INTEGER"),
 ]
 
 

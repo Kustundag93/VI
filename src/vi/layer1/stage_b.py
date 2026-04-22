@@ -8,11 +8,17 @@ backtest (2016-2026) aşağıdakini gösterdi:
   Eski 5-dim composite    -3.74 pp        -1.51%
   Greenblatt Magic Formula +5.86 pp       +1.84%
 
-`composite_score` artık Magic Formula tabanlı universe-wide rank:
-  - Earnings Yield rank (NI / MarketCap) — ucuzluk
-  - Greenblatt ROC rank — kalite
+`composite_score` artık Magic Formula tabanlı rank — 2 mod seçilebilir:
+  - ranking_mode='sector_internal' (default): EY + ROC rank **sektör içinde**
+    hesaplanır. Banka'yı bankayla, tech'i tech'le yarıştırır; cross-sector
+    capital structure bias'ını ortadan kaldırır. Küçük sektörler
+    (< min_sector_size peer) universe_fallback'e düşer.
+  - ranking_mode='universe': tüm evren tek havuzda rank'lenir (Sprint 2
+    baseline davranışı).
+
+Her mod için kombine edilen ek overlay'ler:
   - combined_rank = ey_rank + roc_rank (düşük = iyi)
-  - composite_score = 1 - combined_rank / (2*(N-1))  → 0-1 (yüksek = iyi)
+  - base = 1 - combined_rank / (2*(N_group-1))  → 0-1 (yüksek = iyi)
   - + moat overlay (auto_moat_tier_score 0-7, nötr 3, bonus ±0.08)
   - + compounder overlay (incremental_roic_signal -1..+2, bonus ±0.04)
 
@@ -28,7 +34,7 @@ import sqlite3
 import statistics
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from vi.api import get_concept_series, get_fundamental
 from vi.api import get_metric, get_metric_series
@@ -74,8 +80,10 @@ class StageBResult:
     ticker: str
     composite_score: Optional[float]     # 0-1 weighted, None if no dimensions resolved
     sector: Optional[str] = None         # GICS sector (normalization context)
-    normalization: str = "universe"      # 'sector' | 'universe' (what was actually used)
-    rank: Optional[int] = None           # composite_score'a göre sırala (1 = en iyi)
+    normalization: str = "universe"      # 'sector' | 'sector_internal' | 'universe_fallback' | 'universe'
+    rank: Optional[int] = None           # composite_score'a göre (universe-wide, 1 = en iyi)
+    sector_rank: Optional[int] = None          # composite_score'a göre sektör-içi rank (sector_internal modda)
+    sector_peer_count: Optional[int] = None    # sektördeki geçerli peer sayısı (EY+ROC olan)
     ucuzluk: Optional[DimensionScore] = None
     kalite: Optional[DimensionScore] = None
     finansal_saglik: Optional[DimensionScore] = None
@@ -344,18 +352,68 @@ def _sector_for(conn: sqlite3.Connection, ticker: str) -> Optional[str]:
     return row["gics_sector"]
 
 
-def _compute_magic_formula_composite(
-    conn: sqlite3.Connection, tickers: list[str],
-) -> dict[str, float]:
-    """Sprint 2: Greenblatt Magic Formula → 0-1 composite (yüksek = iyi).
+def _rank_group(
+    tickers_in_group: list[str],
+    mf_data: dict[str, dict[str, Optional[float]]],
+) -> dict[str, tuple[float, int]]:
+    """Bir grup için Magic Formula + moat/compounder overlay → (composite, rank).
 
-    Universe-wide rank (ucuzluk + kalite):
-      combined_rank = ey_rank + roc_rank  (düşük = iyi)
-      base = 1 - combined / (2*(N-1))     (yüksek = iyi)
-    + moat overlay (auto_moat_tier_score 0-7, nötr 3, bonus ±0.08)
-    + compounder overlay (-1..+2, bonus ±0.04)
-    EY veya ROC eksik ticker'lar composite=None. Return dict yalnızca
-    composite hesaplanabilen ticker'ları içerir.
+    Rank grup içinde composite DESC sırası (1 = en iyi). Tek ticker için
+    composite 0.5 (neutral) + overlay, rank=1.
+    """
+    if not tickers_in_group:
+        return {}
+
+    def _overlay(t: str, base: float) -> float:
+        moat = mf_data[t].get("moat")
+        comp = mf_data[t].get("comp")
+        moat_bonus = (moat - 3.0) * 0.02 if moat is not None else 0.0
+        comp_bonus = comp * 0.02 if comp is not None else 0.0
+        return max(0.0, min(1.0, base + moat_bonus + comp_bonus))
+
+    if len(tickers_in_group) == 1:
+        t = tickers_in_group[0]
+        return {t: (_overlay(t, 0.5), 1)}
+
+    by_ey = sorted(tickers_in_group, key=lambda t: mf_data[t]["ey"], reverse=True)
+    by_roc = sorted(tickers_in_group, key=lambda t: mf_data[t]["roc"], reverse=True)
+    ey_rank = {t: i for i, t in enumerate(by_ey)}
+    roc_rank = {t: i for i, t in enumerate(by_roc)}
+    N = len(tickers_in_group)
+    max_combined = 2 * (N - 1)
+
+    composites: dict[str, float] = {}
+    for t in tickers_in_group:
+        combined = ey_rank[t] + roc_rank[t]
+        base = 1.0 - combined / max_combined
+        composites[t] = _overlay(t, base)
+
+    # Sektör-içi rank composite DESC'e göre (1 = en iyi). Moat/compounder
+    # overlay'i rank'i etkilediği için base ranking ile aynı olmayabilir.
+    ranked = sorted(composites.keys(), key=lambda t: composites[t], reverse=True)
+    return {t: (composites[t], i + 1) for i, t in enumerate(ranked)}
+
+
+def _compute_magic_formula_composite(
+    conn: sqlite3.Connection,
+    tickers: list[str],
+    *,
+    ranking_mode: Literal["universe", "sector_internal"] = "sector_internal",
+    sectors: Optional[dict[str, Optional[str]]] = None,
+    min_sector_size: int = 5,
+) -> dict[str, dict[str, object]]:
+    """Sprint 2 + Sprint 3 (sektör-içi rank): Magic Formula → per-ticker payload.
+
+    Payload: {composite, sector_rank, sector_peer_count, normalization}.
+
+    Modlar:
+      - 'sector_internal' (default, 2026-04-22 pivot): ticker'lar GICS sektöre
+        göre bucket'lanır, her bucket içinde Magic Formula rank hesaplanır.
+        Bucket < min_sector_size (veya sektör bilgisi yok) → universe_fallback
+        havuzunda rank'lenir.
+      - 'universe': tüm evren tek havuz (Sprint 2 baseline).
+
+    EY veya ROC eksik ticker'lar return dict'ine girmez.
     """
     mf_data: dict[str, dict[str, Optional[float]]] = {}
     for t in tickers:
@@ -370,28 +428,61 @@ def _compute_magic_formula_composite(
             "comp": _compounder_signal(conn, t),
         }
 
-    if len(mf_data) < 2:
-        # Tek ticker için rank anlamlı değil; neutral 0.5 ver.
-        return {t: 0.5 for t in mf_data}
+    if not mf_data:
+        return {}
 
-    by_ey = sorted(mf_data.keys(), key=lambda t: mf_data[t]["ey"], reverse=True)
-    by_roc = sorted(mf_data.keys(), key=lambda t: mf_data[t]["roc"], reverse=True)
-    ey_rank = {t: i for i, t in enumerate(by_ey)}
-    roc_rank = {t: i for i, t in enumerate(by_roc)}
-    N = len(mf_data)
-    max_combined = 2 * (N - 1)
+    result: dict[str, dict[str, object]] = {}
 
-    composites: dict[str, float] = {}
+    if ranking_mode == "universe" or sectors is None:
+        scores = _rank_group(list(mf_data.keys()), mf_data)
+        for t, (comp, _rnk) in scores.items():
+            result[t] = {
+                "composite": comp,
+                "sector_rank": None,
+                "sector_peer_count": None,
+                "normalization": "universe",
+            }
+        return result
+
+    # sector_internal: bucket by sector (only tickers with valid EY+ROC)
+    by_sector: dict[Optional[str], list[str]] = {}
     for t in mf_data:
-        combined = ey_rank[t] + roc_rank[t]
-        base = 1.0 - combined / max_combined
-        moat = mf_data[t].get("moat")
-        comp = mf_data[t].get("comp")
-        moat_bonus = (moat - 3.0) * 0.02 if moat is not None else 0.0
-        comp_bonus = comp * 0.02 if comp is not None else 0.0
-        composites[t] = max(0.0, min(1.0, base + moat_bonus + comp_bonus))
+        sec = sectors.get(t)
+        by_sector.setdefault(sec, []).append(t)
 
-    return composites
+    large_sectors: dict[str, list[str]] = {}
+    fallback_tickers: list[str] = []
+    for sec, sec_tickers in by_sector.items():
+        if sec is not None and len(sec_tickers) >= min_sector_size:
+            large_sectors[sec] = sec_tickers
+        else:
+            fallback_tickers.extend(sec_tickers)
+
+    for sec, sec_tickers in large_sectors.items():
+        scores = _rank_group(sec_tickers, mf_data)
+        peer_count = len(sec_tickers)
+        for t, (comp, rnk) in scores.items():
+            result[t] = {
+                "composite": comp,
+                "sector_rank": rnk,
+                "sector_peer_count": peer_count,
+                "normalization": "sector_internal",
+            }
+
+    if fallback_tickers:
+        scores = _rank_group(fallback_tickers, mf_data)
+        for t, (comp, _rnk) in scores.items():
+            sec = sectors.get(t)
+            # Küçük sektörün kendi peer count'u bilgi olarak kalsın
+            peer_count = len(by_sector.get(sec, [])) if sec else None
+            result[t] = {
+                "composite": comp,
+                "sector_rank": None,
+                "sector_peer_count": peer_count,
+                "normalization": "universe_fallback",
+            }
+
+    return result
 
 
 def compute_stage_b_scores(
@@ -400,36 +491,54 @@ def compute_stage_b_scores(
     *,
     sector_stratified: bool = True,
     min_sector_size: int = DEFAULT_MIN_SECTOR_SIZE,
+    ranking_mode: Literal["universe", "sector_internal"] = "sector_internal",
 ) -> list[StageBResult]:
     """Verilen ticker listesi için Stage B skor hesabı.
 
     Sprint 2 (2026-04-22): composite_score = Greenblatt Magic Formula
-    (universe-wide EY + ROC rank + moat/compounder overlay). Eski 5-boyutlu
-    weighted composite alpha imha ediyordu (counterfactual 2016-2026:
-    -3.74 pp vs SPY); rewrite edildi. DimensionScore audit trail kalır.
+    (EY + ROC rank + moat/compounder overlay). Eski 5-boyutlu weighted
+    composite alpha imha ediyordu (counterfactual 2016-2026: -3.74 pp
+    vs SPY); rewrite edildi. DimensionScore audit trail kalır.
 
-    sector_stratified: sadece DimensionScore audit'i etkiler (composite
-    score universe-wide Magic Formula'dır).
+    Sprint 3 (2026-04-22): default ranking_mode='sector_internal' →
+    Magic Formula rank ticker'ın kendi GICS sektörü içinde hesaplanır.
+    Cross-sector capital structure bias'ı kaldırılır (tech EY ~%3 vs
+    banka EY ~%9 sorunu). Küçük sektörler (< min_sector_size) universe
+    havuzuna düşer.
+
+    Parametreler:
+      sector_stratified: DimensionScore audit trail'inde sektör bazlı
+        percentile kullanılsın mı (composite'i değiştirmez).
+      ranking_mode: 'sector_internal' (default) | 'universe'.
+      min_sector_size: sector_internal için minimum peer sayısı (default 5).
     """
     if not tickers:
         return []
 
-    # Magic Formula composite (primary ranking signal)
-    mf_composites = _compute_magic_formula_composite(conn, tickers)
+    # Sektör bilgisi (hem composite hem dim audit için tek sorgu).
+    sectors: dict[str, Optional[str]] = {t: _sector_for(conn, t) for t in tickers}
 
-    # Her ticker için raw metrikler + sektör (audit trail)
+    # Magic Formula composite (primary ranking signal)
+    mf_payload = _compute_magic_formula_composite(
+        conn, tickers,
+        ranking_mode=ranking_mode,
+        sectors=sectors,
+        min_sector_size=min_sector_size,
+    )
+
+    # Her ticker için raw metrikler (audit trail)
     raw_per_ticker: dict[str, dict[str, dict[str, Optional[float]]]] = {}
-    sectors: dict[str, Optional[str]] = {}
+    dim_sectors: dict[str, Optional[str]] = {}
     for t in tickers:
         raw_per_ticker[t] = _compute_raw_metrics(conn, t)
-        sectors[t] = _sector_for(conn, t) if sector_stratified else None
+        dim_sectors[t] = sectors[t] if sector_stratified else None
 
-    # Universe + per-sector distribution'ları paralel topla
+    # Universe + per-sector distribution'ları paralel topla (dim audit trail).
     universe_dist: dict[tuple[str, str], list[float]] = {}
     sector_dist: dict[str, dict[tuple[str, str], list[float]]] = {}
 
     for ticker, dims in raw_per_ticker.items():
-        sector = sectors.get(ticker)
+        sector = dim_sectors.get(ticker)
         for dim_name, metrics in dims.items():
             for mname, mval in metrics.items():
                 if mval is None:
@@ -444,20 +553,8 @@ def compute_stage_b_scores(
     for ticker in tickers:
         dims = raw_per_ticker[ticker]
         sector = sectors.get(ticker)
+        dim_sector = dim_sectors.get(ticker)
         dim_scores: dict[str, DimensionScore] = {}
-
-        # Hangi normalization uygulandı (first metric'e bakarak belirle)
-        norm_used = "universe"
-        if sector_stratified and sector:
-            # Sektörde yeterli peer varsa en azından bazı metriklerde sektör kullanılır
-            for dim_name, metrics in dims.items():
-                for mname in metrics:
-                    key = (dim_name, mname)
-                    if len(sector_dist.get(sector, {}).get(key, [])) >= min_sector_size:
-                        norm_used = "sector"
-                        break
-                if norm_used == "sector":
-                    break
 
         for dim_name, metrics in dims.items():
             percentiles: dict[str, Optional[float]] = {}
@@ -466,10 +563,10 @@ def compute_stage_b_scores(
                 # Hangi distribution'ı kullan: önce sector (yeterli peer varsa), yoksa universe
                 dist: list[float] = []
                 if (
-                    sector_stratified and sector
-                    and len(sector_dist.get(sector, {}).get(key, [])) >= min_sector_size
+                    sector_stratified and dim_sector
+                    and len(sector_dist.get(dim_sector, {}).get(key, [])) >= min_sector_size
                 ):
-                    dist = sector_dist[sector][key]
+                    dist = sector_dist[dim_sector][key]
                 else:
                     dist = universe_dist.get(key, [])
                 invert = mname in _INVERT_METRICS
@@ -499,16 +596,28 @@ def compute_stage_b_scores(
                 metric_percentiles=percentiles,
             )
 
-        # Sprint 2: composite_score = Magic Formula (universe-wide rank).
+        # Sprint 3: composite_score = Magic Formula (sektör-içi veya universe).
         # 5-dim DimensionScore'lar yukarıda audit amaçlı dolduruldu ama
-        # composite'i etkilemez. Magic Formula için EY+ROC yoksa None.
-        composite = mf_composites.get(ticker)
+        # composite'i etkilemez. EY+ROC yoksa payload None.
+        payload = mf_payload.get(ticker)
+        if payload is None:
+            composite = None
+            sector_rank = None
+            sector_peer_count = None
+            normalization = "universe" if ranking_mode == "universe" else "universe_fallback"
+        else:
+            composite = payload["composite"]  # type: ignore[assignment]
+            sector_rank = payload["sector_rank"]  # type: ignore[assignment]
+            sector_peer_count = payload["sector_peer_count"]  # type: ignore[assignment]
+            normalization = payload["normalization"]  # type: ignore[assignment]
 
         results.append(StageBResult(
             ticker=ticker,
             composite_score=composite,
             sector=sector,
-            normalization=norm_used if sector_stratified else "universe",
+            normalization=normalization,
+            sector_rank=sector_rank,
+            sector_peer_count=sector_peer_count,
             ucuzluk=dim_scores["ucuzluk"],
             kalite=dim_scores["kalite"],
             finansal_saglik=dim_scores["finansal_saglik"],
@@ -516,13 +625,14 @@ def compute_stage_b_scores(
             anti_trap=dim_scores["anti_trap"],
         ))
 
-    # Rank (composite DESC, None'lar sona)
+    # Rank (composite DESC, None'lar sona) — universe-wide rank
     results.sort(key=lambda r: r.composite_score or -1, reverse=True)
     for i, r in enumerate(results, 1):
         results[i-1] = StageBResult(
             ticker=r.ticker, composite_score=r.composite_score,
             sector=r.sector, normalization=r.normalization,
             rank=i if r.composite_score is not None else None,
+            sector_rank=r.sector_rank, sector_peer_count=r.sector_peer_count,
             ucuzluk=r.ucuzluk, kalite=r.kalite,
             finansal_saglik=r.finansal_saglik, momentum=r.momentum,
             anti_trap=r.anti_trap,
@@ -537,13 +647,13 @@ def _upsert_result(
     conn.execute(
         """INSERT OR REPLACE INTO stage_b_results
             (ticker, evaluation_date, rank, composite_score,
-             sector, normalization,
+             sector, normalization, sector_rank, sector_peer_count,
              ucuzluk_score, kalite_score, finansal_saglik_score,
              momentum_score, anti_trap_score)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             r.ticker, evaluation_date, r.rank, r.composite_score,
-            r.sector, r.normalization,
+            r.sector, r.normalization, r.sector_rank, r.sector_peer_count,
             r.ucuzluk.score if r.ucuzluk else None,
             r.kalite.score if r.kalite else None,
             r.finansal_saglik.score if r.finansal_saglik else None,
@@ -559,6 +669,7 @@ def run_stage_b(
     *,
     sector_stratified: bool = True,
     min_sector_size: int = DEFAULT_MIN_SECTOR_SIZE,
+    ranking_mode: Literal["universe", "sector_internal"] = "sector_internal",
     now: Optional[datetime] = None,
     persist: bool = True,
 ) -> list[StageBResult]:
@@ -572,6 +683,7 @@ def run_stage_b(
         conn, tickers,
         sector_stratified=sector_stratified,
         min_sector_size=min_sector_size,
+        ranking_mode=ranking_mode,
     )
     if persist and results:
         eval_date = (now or datetime.now(timezone.utc)).date().isoformat()
