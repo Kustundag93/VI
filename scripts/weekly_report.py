@@ -28,6 +28,7 @@ from vi.config.thresholds import DEFAULT_DECISION            # noqa: E402
 from vi.db import connect                        # noqa: E402
 from vi.format import fmt_money as _fmt_money                # noqa: E402
 from vi.format import fmt_pct                                # noqa: E402
+from vi.metrics.qarp import QarpSnapshot, compute_qarp_snapshot  # noqa: E402
 from vi.monitoring.weekly import run_weekly_monitoring       # noqa: E402
 from vi.pipeline import run_layer1_pipeline                  # noqa: E402
 from vi.scheduler.freshness import get_data_freshness       # noqa: E402
@@ -506,6 +507,28 @@ def _compounder_badge(signal: Optional[float]) -> str:
     return ""
 
 
+def _qarp_badge(snap: Optional[QarpSnapshot]) -> str:
+    """QARP flag rozet. Flag=True → HTML; aksi halde boş string.
+
+    Title'da percentile'lar yer alır (GPA × E/P) — hover edilince ayrıntı.
+    Karar değiştirmez; yalnızca bilgi katmanı (FINAL_decision.md Plan B).
+    """
+    if snap is None or not snap.qarp_flag:
+        return ""
+    title = (
+        f"QARP (Quality At Reasonable Price): top-quintile GPA "
+        f"({snap.gpa_rank_pct*100:.0f}%ile) × top-quintile E/P "
+        f"({snap.ey_rank_pct*100:.0f}%ile). "
+        "Faz 2 backtest sinyali; karar kriteri değil."
+    )
+    return (
+        '<span style="display:inline-block;padding:2px 8px;margin-left:6px;'
+        'background:#dcfce7;color:#166534;border-radius:4px;'
+        f'font-size:11px;font-weight:600;" title="{html.escape(title)}">'
+        '🏷 QARP</span>'
+    )
+
+
 def _fetch_names(conn, tickers: list[str]) -> dict[str, str]:
     """Ticker → şirket adı sözlüğü. Toplu lookup."""
     if not tickers:
@@ -818,6 +841,7 @@ def _render_monitoring(mon_report, name_map: dict[str, str]) -> str:
 # =============================================================================
 def _render_candidate_card(
     c, name_map: dict[str, str], compounder_map: dict[str, float],
+    qarp_map: dict[str, QarpSnapshot],
 ) -> str:
     """Strong bucket aday kartı — detaylı metrikler + CLI action."""
     name = name_map.get(c.ticker, "")
@@ -826,6 +850,7 @@ def _render_candidate_card(
     pi = c.piotroski_fscore
     rf = c.red_flag_count
     badge = _compounder_badge(compounder_map.get(c.ticker))
+    qarp = _qarp_badge(qarp_map.get(c.ticker))
 
     return f"""
     <div class="candidate">
@@ -834,7 +859,7 @@ def _render_candidate_card(
           <span class="cand-ticker">{html.escape(c.ticker)}</span>
         </div>
         <div class="cand-info">
-          <div class="cand-name">{html.escape(name)}{badge}</div>
+          <div class="cand-name">{html.escape(name)}{badge}{qarp}</div>
           <div class="cand-sector">{html.escape(c.sector or "—")}</div>
         </div>
       </div>
@@ -861,6 +886,7 @@ def _render_candidate_card(
 
 def _render_strong_section(
     report, name_map: dict[str, str], compounder_map: dict[str, float],
+    qarp_map: dict[str, QarpSnapshot],
 ) -> str:
     """Strong bucket — kart listesi + lede."""
     strong = [c for c in report.candidates if _categorize_candidate(c) == "strong"]
@@ -873,7 +899,9 @@ def _render_strong_section(
       listesine bak ya da pas geç. <i>Cash bir pozisyondur.</i></p>
     </div>"""
 
-    cards = "".join(_render_candidate_card(c, name_map, compounder_map) for c in strong)
+    cards = "".join(
+        _render_candidate_card(c, name_map, compounder_map, qarp_map) for c in strong
+    )
     lede = (
         f'<p style="font-size:14px;color:#4a5568;margin-bottom:14px;line-height:1.65;">'
         f'Aşağıdaki <b>{len(strong)}</b> şirket sweet spot\'ta: iskonto <b>%10–45</b>, '
@@ -888,6 +916,7 @@ def _render_strong_section(
 # =============================================================================
 def _render_watchlist_row(
     c, name_map: dict[str, str], compounder_map: dict[str, float],
+    qarp_map: dict[str, QarpSnapshot],
 ) -> str:
     name = name_map.get(c.ticker, "")
     mos = c.mos_vs_triangle_median
@@ -895,10 +924,11 @@ def _render_watchlist_row(
     pi = c.piotroski_fscore if c.piotroski_fscore is not None else "—"
     rf = c.red_flag_count if c.red_flag_count is not None else "—"
     badge = _compounder_badge(compounder_map.get(c.ticker))
+    qarp = _qarp_badge(qarp_map.get(c.ticker))
     return f"""
       <tr>
         <td class="t-ticker">{html.escape(c.ticker)}</td>
-        <td class="t-name">{html.escape(name)}{badge}</td>
+        <td class="t-name">{html.escape(name)}{badge}{qarp}</td>
         <td class="t-sector">{html.escape(c.sector or "—")}</td>
         <td class="t-num {_mos_signal(mos)}">{mos_str}</td>
         <td class="t-num">{pi}/9</td>
@@ -909,6 +939,7 @@ def _render_watchlist_row(
 def _render_watchlist_card(
     title: str, items: list, variant: str, subtitle: str,
     name_map: dict[str, str], compounder_map: dict[str, float],
+    qarp_map: dict[str, QarpSnapshot],
 ) -> str:
     """Radar veya Caution bucket için kompakt tablo kartı."""
     if not items:
@@ -919,7 +950,9 @@ def _render_watchlist_card(
       <div class="sub" style="font-style:italic;color:#8a8f85;">Bu hafta bu kategoride aday yok.</div>
     </div>"""
 
-    rows = "".join(_render_watchlist_row(c, name_map, compounder_map) for c in items)
+    rows = "".join(
+        _render_watchlist_row(c, name_map, compounder_map, qarp_map) for c in items
+    )
     return f"""
     <div class="watchlist-card {variant}">
       <div class="head">
@@ -946,6 +979,7 @@ def _render_watchlist_card(
 
 def _render_watchlist_section(
     report, name_map: dict[str, str], compounder_map: dict[str, float],
+    qarp_map: dict[str, QarpSnapshot],
 ) -> str:
     radar = [c for c in report.candidates if _categorize_candidate(c) == "radar"]
     caution = [c for c in report.candidates if _categorize_candidate(c) == "caution"]
@@ -958,14 +992,14 @@ def _render_watchlist_section(
             "Radar", radar, "radar",
             "Pozitif sinyal var ama sweet spot'un dışında — iskonto dar, sağlık "
             "orta (5–6) veya ikincil sinyaller zayıf. Takibe al, öncelik sonra.",
-            name_map, compounder_map,
+            name_map, compounder_map, qarp_map,
         )
         + _render_watchlist_card(
             "Ucuz ama riskli", caution, "caution",
             "Fiyat cazip görünüyor ama değer tuzağı ihtimali yüksek: risk bayrağı "
             "taşıyor ya da %50+ iskonto (çoğunlukla DCF varsayımının fazla iyimser "
             "olduğu sinyali — piyasa aptal değil).",
-            name_map, compounder_map,
+            name_map, compounder_map, qarp_map,
         )
     )
 
@@ -1009,6 +1043,8 @@ def _render_methodology() -> str:
         <dd>DCF ile Piyasa Katsayısı tahminlerinin medyanı. Sıralama için kullanılır.</dd>
         <dt>Circle of Competence</dt>
         <dd>Anladığın sektör/iş modelleri. Dışındaki şirket "too hard pile" — pas geç, vakit kaybetme.</dd>
+        <dt>🏷 QARP (bilgi rozeti)</dt>
+        <dd>Quality At Reasonable Price — kalite (GPA) ve değer (E/P) kesişimi. Ticker S&amp;P 500'de hem üst %20 kaliteli hem üst %20 ucuzsa rozet gösterilir. Faz 2 backtest sinyali; <b>karar kriteri değil</b>, ek bilgi.</dd>
       </dl>
       <div class="methodology-close">
         <b>Süreç sonuçtan önemlidir.</b> Her karar — al, sat, ya da pas — <code>decision_logs</code> tablosuna düşer. Üç ay sonra "ben o zaman ne düşünüyordum?" sorusu her zaman cevaplanabilir olsun diye.
@@ -1054,6 +1090,8 @@ def main() -> int:
             all_tickers.update(f.ticker for f in bucket)
         name_map = _fetch_names(conn, sorted(all_tickers))
         compounder_map = _fetch_compounder_signals(conn, sorted(all_tickers))
+        log.info("QARP snapshot hesaplanıyor (universe %d ticker)...", len(all_tickers))
+        qarp_map = compute_qarp_snapshot(conn)
     finally:
         conn.close()
 
@@ -1067,8 +1105,8 @@ def main() -> int:
     freshness_html = _render_freshness(freshness)
     banner_html = _render_banner(report, n_strong, n_radar, n_caution, mon_report)
     monitoring_html = _render_monitoring(mon_report, name_map)
-    strong_html = _render_strong_section(report, name_map, compounder_map)
-    watchlist_html = _render_watchlist_section(report, name_map, compounder_map)
+    strong_html = _render_strong_section(report, name_map, compounder_map, qarp_map)
+    watchlist_html = _render_watchlist_section(report, name_map, compounder_map, qarp_map)
     methodology_html = _render_methodology()
 
     # Bölüm başlıkları — sadece content varsa görünür
