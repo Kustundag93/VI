@@ -95,10 +95,103 @@ point-in-time universe ile ele alınacak).
 - Market cap tarihsel: shares_outstanding × close → GPA decile'lerinde
   size-neutral hale getirmek için. `diluted_shares` × adj_close → hazır.
 
-## 8. Sonuç
+## 8. Adım 1 Sonuç
 
 Ham veri altyapısı Faz 2 için **yeterli**. Hiçbir hipotez veri eksikliğinden
 baştan düşmedi. Adım 2'ye devam ediyoruz: Reverse DCF hesaplayıcı +
 point-in-time universe + size decile'ları.
 
 Coverage rakamları `universe_2016_2026.csv`'den birebir yeniden üretilebilir.
+
+---
+
+## 9. Adım 2 — Yeni modüller
+
+| Modül | Rolü | Durum |
+|-------|------|-------|
+| `reverse_dcf.py` | 2-stage DCF + bisection MIG solver, FCF/MCap helper'ları | ✅ |
+| `universe.py` | PIT candidate extraction + size deciles + sector deciles | ✅ |
+| `wacc.py` | Ticker → Damodaran industry → Cost of Capital lookup | ✅ |
+| `sanity_mig.py` | 11-ticker smoke test (MA/V/MCO/MSFT/SPGI/INTU + kontroller) | ✅ |
+
+MIG sanity sonuçları (FY2024 FCF, 2026-04-22 fiyat):
+
+| Ticker | WACC | FCF0 | MCap | MIG | Hist5Y | Gap | Yorum |
+|--------|------|------|------|-----|--------|-----|-------|
+| MSFT | 9.3% | $74B | $3.2T | 16.5% | 14.1% | +2.4% | Fair |
+| AAPL | 9.7% | $109B | $4.0T | 15.3% | 13.1% | +2.3% | Fair |
+| GOOGL | 8.4% | $73B | $4.1T | 17.8% | 18.6% | -0.8% | Fair |
+| META | 8.4% | $54B | $1.7T | 10.5% | 20.6% | -10.1% | **Underpriced growth** |
+| KO | 6.3% | $4.7B | $322B | 13.9% | -10.8% | +24.7% | **Overpriced** (FCF declining) |
+| INTU | 9.3% | $4.7B | $115B | 9.0% | 15.9% | -6.8% | Underpriced growth |
+| NVDA | 10.6% | $27B | $4.9T | 40.0% | n/a | n/a | Extreme expectations |
+
+## 10. Adım 2'de tespit edilen yeni gap'ler
+
+### 10.1 Damodaran payment network mapping sorunu
+**Sorun:** MA, V, MCO, SPGI hepsi "Financial Svcs. (Non-bank & Insurance)"
+kategorisinde → WACC %5.0 atanıyor. Oysa bunlar payment network / rating
+ajansları — gerçek WACC %7-9 aralığında olmalı (S&P'nin ~%7.5, Visa'nın ~%7.0
+emsal çalışmalarda).
+
+**Etki:** H11 (MIG ensemble) testinde payment compounder'lar için MIG
+değerleri sistematik olarak düşük (low WACC → low MIG). MA için MIG=%-0.2
+görünürde garip — gerçekte "piyasa yaklaşık sektör WACC'ın üstü hiç büyüme
+istemiyor" diye yorumlanacak ama WACC yanlış.
+
+**Çözüm:** Faz 2 Adım 3'te manuel override — payment networks ve rating
+agencies için "Business & Consumer Services" WACC (%7.23) veya "Information
+Services" (%7.00).
+
+### 10.2 Visa diluted_shares = 0 satır
+**Sorun:** V, `WeightedAverageNumberOfDilutedSharesOutstanding` tag'ını
+raporlamıyor. Dual-class yapı: Class A + Class B + Class C. Resolver chain'de
+`EntityCommonStockSharesOutstanding` fallback tanımlı ama SEC companyfacts
+JSON'ında bu tag V için yakalanmamış (backfill sırasında).
+
+**Etki:** V için MIG hesaplanamıyor → H11/H15 Priority 1 testlerinde V
+eksik. Backtest'te ~1% azalmış universe.
+
+**Çözüm:** Faz 2 Adım 3'te V için özel share resolver (CommonStockSharesIssued
+veya prospectus-level manual value).
+
+### 10.3 SPGI FY2024 eksik
+**Sorun:** SPGI fundamentals 2025 ve 2023 var, 2024 satırı yok.
+
+**Etki:** Yalnızca 2024 evaluation date için SPGI dışarıda. 2023, 2025
+evaluation'larında kullanılabilir. Smith/Kantesaria benchmark testi (H15)
+için 6 ticker'dan biri, bir yılda eksik ≠ hipotez ölü.
+
+**Çözüm:** 10-K filing tarihini kontrol et — muhtemelen 2025 erken Q1'de
+dosyalandı, resolver eski filing'den 2024 almadı. Adım 3'te düzeltilecek.
+
+### 10.4 Survivorship bias (tarihsel)
+Zaten bilinen kısıt: `universe_changes` tablosu yalnızca mevcut 503 ticker.
+2016'da S&P 500'de olup 2020'de düşenler universe'ümüzde yok. Sonuçlar bu
+nedenle OPTIMISTICALLY BIASED. Faz 3 karar belgesinde açıkça raporlanacak.
+
+### 10.5 Tarihsel WACC yok
+Damodaran snapshot yalnızca 2026-04-16. 2016-2024 dönemi için de aynı WACC
+kullanılıyor. Faiz oranı 2020 %0.5 → 2025 %5 aralığında büyük drift — WACC
+gerçekte değişti. Duyarlılık analizi (Adım 4) bu proxy'nin sonuçları
+ne kadar bozduğunu ölçecek.
+
+## 11. Size deciles — FY2024 validation
+
+421 non-financial S&P 500 ticker (total_assets reported) → 419 market cap
+hesaplanabildi (2 ticker BF.B, STZ — dual-class/notation issue). 10 decile
+~42 ticker/decile:
+
+- D1: $3.4B-$13.1B (LITE, DECK, ORLY, …, CPB, CAG, DVA)
+- D10: $167.8B-$3.5T (DHR, DIS, CAT, …, GOOG, MSFT, AAPL)
+
+Her decile ~42 ticker = Novy-Marx testinde ücretsiz/pahalı ayırımını
+istatistiksel olarak meaningful yapmak için yeterli büyüklük.
+
+## 12. Adım 2 Sonuç
+
+Reverse DCF + PIT universe + WACC altyapısı çalışıyor. 5 yeni gap
+tespit edildi, hepsi Faz 2 Adım 3 scope'unda düzeltilebilir. Hiçbiri
+Priority 1 hipotezlerini (H8, H11, H15) baştan düşürmüyor. Adım 3'e
+devam: Priority 1 hipotez testleri.
+
