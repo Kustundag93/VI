@@ -14,7 +14,8 @@
       "Bash(python3)",
       "Bash(python -c ' *)",
       "Bash(python scripts/ibkr_test_connection.py)",
-      "Bash(python scripts/execute_batch_orders.py)"
+      "Bash(python scripts/execute_batch_orders.py)",
+      "Bash(python3 research/triangle_baseline/run_qarp_overlap.py)"
     ]
   }
 }
