@@ -121,28 +121,28 @@ def process_ticker(
     Yazılan toplam satır sayısını döner (her metric → bir veya daha fazla satır).
     """
     years = [y for y in available_fiscal_years(conn, ticker) if y >= from_year]
-    if len(years) < 3:
-        log.info("%s: %d yıl veri var, Piotroski için yetersiz", ticker, len(years))
+    if not years:
         return 0
 
     total = 0
     for i, year in enumerate(years):
-        if i < 2:
-            continue
         data_t = get_annual_fundamentals(conn, ticker, year) or {}
-        data_tm1 = get_annual_fundamentals(conn, ticker, years[i - 1]) or {}
-        data_tm2 = get_annual_fundamentals(conn, ticker, years[i - 2]) or {}
-
-        # Piotroski eq_offer için diluted_shares'ı split-adjusted versiyona çevir
         data_t = _with_split_adjusted_shares(conn, ticker, year, data_t)
-        data_tm1 = _with_split_adjusted_shares(conn, ticker, years[i - 1], data_tm1)
-        # t-2 Piotroski'de share count kullanmaz ama tutarlılık için adjust edelim
-        data_tm2 = _with_split_adjusted_shares(conn, ticker, years[i - 2], data_tm2)
 
-        piotroski = compute_piotroski(data_t, data_tm1, data_tm2, year)
-        beneish = compute_beneish_m_score(data_t, data_tm1, year)
+        # Greenblatt ROC single-year — t-1/t-2 gerektirmez; her FY için hesapla
         greenblatt = compute_greenblatt_roc(data_t, year)
-        roic = compute_classical_roic(data_t, data_tm1, data_tm2, year)
+
+        # Piotroski / Beneish / classical ROIC t-1 ve t-2 gerektirir; ilk 2 yıl atla
+        piotroski = beneish = roic = None
+        if i >= 2:
+            data_tm1 = get_annual_fundamentals(conn, ticker, years[i - 1]) or {}
+            data_tm2 = get_annual_fundamentals(conn, ticker, years[i - 2]) or {}
+            data_tm1 = _with_split_adjusted_shares(conn, ticker, years[i - 1], data_tm1)
+            data_tm2 = _with_split_adjusted_shares(conn, ticker, years[i - 2], data_tm2)
+
+            piotroski = compute_piotroski(data_t, data_tm1, data_tm2, year)
+            beneish = compute_beneish_m_score(data_t, data_tm1, year)
+            roic = compute_classical_roic(data_t, data_tm1, data_tm2, year)
 
         total += upsert_company_metrics(
             conn, ticker,

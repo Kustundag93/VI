@@ -86,6 +86,7 @@ def _seed_full_company(conn, ticker, *, sector="Information Technology"):
         # Metrics
         _seed_metric(conn, ticker, year, "piotroski_fscore", 7.0)
         _seed_metric(conn, ticker, year, "roic_classical", 0.15)   # > WACC 9%
+        _seed_metric(conn, ticker, year, "roc_greenblatt", 0.30)   # Sprint 2: Magic Formula
         _seed_metric(conn, ticker, year, "beneish_m_score", -2.5)
 
 

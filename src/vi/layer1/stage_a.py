@@ -1,23 +1,26 @@
-"""Layer 1 Stage A — hard binary filters.
+"""Layer 1 Stage A — universe cleansing (Sprint 1.1, 2026-04-21).
 
-Spec Part III Stage A — binary ok/not-ok kontroller. Aşağıdaki şartlardan
-birini karşılamayan şirket otomatik elenir, skorlama yapılmaz:
+Stage A artık evren temizliği katmanıdır; kalite hard-cut'ları buradan
+söküldü (Faz 0 counterfactual bulgusu: baseline_pio_roic -1.51% CAPM alpha,
+random_10 +8.5 pp SPY üstü → Piotroski/ROIC Stage A hard-cut alpha imha
+ediyordu).
 
-  1. Sektör izinli listede (Financials/Utilities/Real Estate hariç)
-  2. Son 3 yılda tam finansal raporlama (Piotroski hesaplanabiliyor)
-  3. Piotroski F-Score ≥ 5
-  4. ROIC > WACC son 3 yıl
+Pass kriterleri (binary):
+  1. Company active + bilinir
+  2. Sector profile match (default 'industrial': Financials/Utilities/
+     Real Estate hariç; `financial`/`utility`/`reit` profilleri Sprint 5)
+  3. Data completeness gate: 3-yıl fundamentals mevcut (Piotroski
+     hesaplanabiliyor — veri yoksa 'awaiting_data')
 
-Not (2026-04-20): CFO/NI 3-yıl ≥ 0.85 kriteri Stage A'dan kaldırıldı —
-Stage C anti-trap `cfo_ni_min` ile duplicate kontrol. Cyclical trough
-şirketlerini (3-yıl toplam NI negatif) erken elemek yerine Stage B/C'ye
-bırakıyoruz; earnings quality son-katman gate'te yakalanır.
+Piotroski / ROIC / WACC / CFO-NI değerleri **hesaplanmaya ve persist
+edilmeye devam eder** ama `reasons_failed`'e girmez — Stage B composite
+rank ve Stage C loose gate'leri bu audit değerlerini okur.
 
-Not (2026-04-21): Restatement + auditor change kombinasyonu Stage A
-filter'ından kaldırıldı. Bu sinyaller Stage C `count_red_flags()` içinde
-kullanılmaya devam eder; Stage A'da erken eleme yapmıyoruz.
-
-Damodaran mevcut değilse WACC için fallback kullanılır ve warning eklenir.
+Geçmiş eski davranışlara göre değişiklikler:
+- Piotroski ≥ 5 hard cut → kaldırıldı (Stage C loose ≥4)
+- ROIC > WACC 3-yıl hard cut → kaldırıldı (Stage C 5-yıl medyan)
+- CFO/NI 3-yıl (eski Filter 5) → Stage C anti-trap (2026-04-20)
+- Restatement + auditor combo → Stage C red_flag (2026-04-21)
 """
 from __future__ import annotations
 
@@ -150,22 +153,21 @@ def evaluate_ticker(
             result.warnings.extend(completeness.warnings)
             return result
 
-    # Filter 2 (implicit via Piotroski): latest FY with metrics
+    # Sprint 1.1: Filter 2 - metrics yıl var mı (latest FY). Eskiden Piotroski
+    # pivot yılıydı; artık herhangi bir metric year (awaiting_data gate çoktan
+    # Piotroski/ROIC varlığını doğruladı).
     t = _latest_metric_year(conn, ticker)
     if t is None:
         result.reasons_failed.append("metrics_not_computed")
         return result
     result.evaluation_year = t
 
-    # Filter 3: Piotroski F-Score >= 5
-    fscore = get_piotroski_fscore(conn, ticker, t)
-    result.piotroski_fscore = fscore
-    if fscore is None:
-        result.reasons_failed.append(f"piotroski_missing:{t}")
-    elif fscore < MIN_PIOTROSKI:
-        result.reasons_failed.append(f"piotroski_below_min:{fscore}<{MIN_PIOTROSKI}")
+    # Sprint 1.1 AUDIT: Piotroski + ROIC + WACC + CFO/NI değerleri
+    # DOLDURULUR ama fail sebebi olmaz. Stage B composite rank ve Stage C
+    # loose gate'leri bu değerleri DB'den okur.
 
-    # Filter 4: ROIC > WACC + sector_spread for last 3 years
+    result.piotroski_fscore = get_piotroski_fscore(conn, ticker, t)
+
     wacc = get_sector_wacc(conn, ticker)
     if wacc is None:
         wacc = fallback_wacc
@@ -173,29 +175,15 @@ def evaluate_ticker(
         result.warnings.append(f"wacc_fallback:{fallback_wacc}")
     result.wacc = wacc
 
-    # Sector-stratified ROIC threshold
-    roic_spread = _get_roic_threshold(info.gics_sector)
-    roic_threshold = wacc + roic_spread
-
     lookback_years = [t, t - 1, t - 2]
     for y in lookback_years:
-        roic = get_roic_classical(conn, ticker, y)
-        result.roic_by_year[y] = roic
-        if roic is None:
-            result.reasons_failed.append(f"roic_missing:{y}")
-        elif roic <= roic_threshold:
-            result.reasons_failed.append(
-                f"roic_below_threshold:{y}:{roic:.3f}<={roic_threshold:.3f}"
-                f"(wacc={wacc:.3f}+spread={roic_spread:.3f})"
-            )
+        result.roic_by_year[y] = get_roic_classical(conn, ticker, y)
 
-    # CFO/NI kontrolü Stage C'ye taşındı (bkz. modül docstring notu).
-    # Field metric-log için korunuyor — Stage B/C tarafından kullanılır.
     result.cfo_ni_ratio_3y = _cfo_ni_ratio_3y(conn, ticker, lookback_years)
 
-    # Red flag (restatement/auditor) kontrolü Stage C'ye taşındı
-    # (bkz. modül docstring 2026-04-21 notu). has_red_flag_combo field'ı
-    # downstream upsert/tests uyumluluğu için False default'ta kalır.
+    # Sprint 1.1: Piotroski < MIN_PIOTROSKI ve ROIC <= threshold hard cut'ları
+    # kaldırıldı (Faz 0 counterfactual — these filters destroyed alpha).
+    # Red flag (restatement/auditor) kontrolü Stage C'ye taşındı (2026-04-21).
 
     result.passed = len(result.reasons_failed) == 0
     result.status = "pass" if result.passed else "fail"

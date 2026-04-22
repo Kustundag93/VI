@@ -99,10 +99,30 @@ def test_add_or_zero_adds_when_present():
 
 
 def test_add_step_fails_if_required_missing():
-    # sga #2: G&A + Selling (her ikisi zorunlu). Sadece biri varsa step başarısız.
+    # Add step semantiği: `add` listesindeki her tag zorunlu; sadece biri varsa
+    # step başarısız olur. `long_term_debt` chain'inin 2. adımı bunu test eder:
+    #   {"add": ["LongTermDebtNoncurrent"], "add_or_zero": ["LongTermDebtCurrent"]}
+    # Burada `LongTermDebtNoncurrent` eksik → add step fail. Chain'deki diğer
+    # adımlar (LongTermDebt tag, vs.) da yok → None dönmeli.
+    facts = _facts({
+        # Sadece optional tag var, required yok → step başarısız
+        "LongTermDebtCurrent": _tag([_entry(50.0)]),
+    })
+    # Hiçbir chain adımı resolve edemiyor → default 0 dönmemeli mi? Hayır:
+    # long_term_debt için DEFAULT_IF_MISSING=0 tanımlı, dolayısıyla resolve=0.
+    # Add step fail mekaniğini test etmek için ham step fonksiyonunu çağırırız.
+    from vi.resolver import _extract_us_gaap, _resolve_step
+    us_gaap = _extract_us_gaap(facts)
+    step = {"add": ["LongTermDebtNoncurrent"], "add_or_zero": ["LongTermDebtCurrent"]}
+    assert _resolve_step(step, us_gaap, 2024, "FY") is None
+
+
+def test_sga_partial_via_sum_if_any():
+    # 2026-04-22 universe gap fix: sga chain artık sum_if_any fallback içerir.
+    # Şirket yalnızca G&A raporluyor, Selling ayrı tag'de yoksa → sum_if_any
+    # adımı G&A değerini alır (partial SGA proxy). Amazon-style coverage.
     facts = _facts({"GeneralAndAdministrativeExpense": _tag([_entry(10.0)])})
-    # SellingGeneralAndAdministrativeExpense de yok → sonuç None
-    assert resolve("sga", facts, 2024) is None
+    assert resolve("sga", facts, 2024) == 10.0
 
 
 def test_sum_if_any_step_succeeds_with_one_component():

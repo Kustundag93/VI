@@ -423,16 +423,111 @@ def _score_ticker(
     conn: sqlite3.Connection, ticker: str, *,
     ctx: PointInTimeContext, min_piotroski: int,
 ) -> Optional[float]:
-    """Piotroski >= min + ROIC bonusu."""
-    piotroski_series = visible_metric_series(conn, ticker, "piotroski_fscore", ctx=ctx)
-    if not piotroski_series:
-        return None
-    piotroski = piotroski_series[max(piotroski_series.keys())]
-    if piotroski < min_piotroski:
-        return None
-    roic_series = visible_metric_series(conn, ticker, "roic_classical", ctx=ctx)
-    roic = roic_series[max(roic_series.keys())] if roic_series else 0.0
-    return piotroski + min(roic, 0.5) * 20.0
+    """Sprint 2: Greenblatt Magic Formula tek-ticker skoru.
+
+    Universe-wide EY + ROC rank'ı her (conn, as_of_date) için lazy compute
+    edip cache'ler. Yüksek skor = iyi (combined_rank düşük olan yüksek skor).
+    Moat/compounder overlay (veri varsa) composite'i ±bonus ile düzeltir.
+
+    Eski Piotroski + ROIC bonus scorer'ı counterfactual (2016-2026) -3.74 pp
+    SPY-altı yapıyordu; Magic Formula +5.86 pp üstü. `min_piotroski` artık
+    scorer içinde kullanılmaz (Stage A zaten evren temizliği yaptı).
+    """
+    u = _build_magic_formula_cache(conn, ctx)
+    return u.get(ticker)
+
+
+# Magic Formula cache: (id(conn), as_of_date) → {ticker: composite}
+_mf_cache: dict[tuple[int, str], dict[str, float]] = {}
+
+
+def _build_magic_formula_cache(
+    conn: sqlite3.Connection, ctx: PointInTimeContext,
+) -> dict[str, float]:
+    """PIT universe için Magic Formula composite (ticker → score).
+
+    Score semantiği: yüksek = iyi. base = -combined_rank. Moat/compounder
+    overlay skor birimindedir (rank-space): moat±4, compounder±2.
+    """
+    key = (id(conn), ctx.as_of_date)
+    if key in _mf_cache:
+        return _mf_cache[key]
+
+    universe = active_tickers_at(
+        conn, ctx=ctx,
+        exclude_sectors=["Financials", "Utilities", "Real Estate"],
+    )
+    if not universe:
+        # universe_changes seed'i tarihsel değilse companies tablosundan fallback.
+        rows = conn.execute(
+            """SELECT ticker FROM companies
+               WHERE status = 'active'
+                 AND (gics_sector IS NULL OR gics_sector NOT IN
+                      ('Financials','Utilities','Real Estate'))
+               ORDER BY ticker"""
+        ).fetchall()
+        universe = [r["ticker"] for r in rows]
+
+    per: dict[str, dict] = {}
+    for t in universe:
+        ni_s = visible_concept_series(conn, t, "net_income", ctx=ctx)
+        if not ni_s:
+            continue
+        latest_y = max(ni_s.keys())
+        ni = ni_s[latest_y]
+        shares = visible_fundamental(conn, t, "diluted_shares", latest_y, ctx=ctx)
+        px = visible_latest_price(conn, t, ctx=ctx)
+        if shares is None or shares <= 0 or px is None or px[1] <= 0 or ni is None:
+            continue
+        mcap = shares * px[1]
+        if mcap <= 0:
+            continue
+        ey = ni / mcap
+
+        roc_s = visible_metric_series(conn, t, "roc_greenblatt", ctx=ctx)
+        if not roc_s:
+            continue
+        roc = roc_s[max(roc_s.keys())]
+
+        moat_s = visible_metric_series(conn, t, "auto_moat_tier_score", ctx=ctx)
+        moat = moat_s[max(moat_s.keys())] if moat_s else None
+        comp_s = visible_metric_series(conn, t, "incremental_roic_signal", ctx=ctx)
+        comp = comp_s[max(comp_s.keys())] if comp_s else None
+
+        per[t] = {"ey": ey, "roc": roc, "moat": moat, "comp": comp}
+
+    if not per:
+        _mf_cache[key] = {}
+        return {}
+
+    if len(per) == 1:
+        # Tek ticker: rank anlamsız ama seçilebilir olmalı → nötr skor + overlay.
+        scored = {}
+        for t in per:
+            moat = per[t].get("moat")
+            comp = per[t].get("comp")
+            moat_bonus = (moat - 3.0) * 2.0 if moat is not None else 0.0
+            comp_bonus = comp * 2.0 if comp is not None else 0.0
+            scored[t] = moat_bonus + comp_bonus
+        _mf_cache[key] = scored
+        return scored
+
+    by_ey = sorted(per.keys(), key=lambda t: per[t]["ey"], reverse=True)
+    by_roc = sorted(per.keys(), key=lambda t: per[t]["roc"], reverse=True)
+    ey_rank = {t: i for i, t in enumerate(by_ey)}
+    roc_rank = {t: i for i, t in enumerate(by_roc)}
+
+    scored: dict[str, float] = {}
+    for t in per:
+        combined = ey_rank[t] + roc_rank[t]
+        moat = per[t].get("moat")
+        comp = per[t].get("comp")
+        moat_bonus = (moat - 3.0) * 2.0 if moat is not None else 0.0
+        comp_bonus = comp * 2.0 if comp is not None else 0.0
+        scored[t] = -combined + moat_bonus + comp_bonus
+
+    _mf_cache[key] = scored
+    return scored
 
 
 def _mark_to_market(

@@ -85,6 +85,9 @@ _PIOTROSKI: dict[str, list[Any]] = {
         # satırı yok ama convertible ayrı tag'de
         {"add": ["ConvertibleLongTermNotesPayable"],
          "add_or_zero": ["ConvertibleNotesPayableCurrent"]},
+        # Senior notes ayrı tag'lerde raporlayanlar: sadece Noncurrent portion
+        # long-term debt'tir (Current = 1 yıl içinde vade).
+        "SeniorNotesNoncurrent",
     ],
     "current_assets": [
         "AssetsCurrent",
@@ -113,6 +116,20 @@ _BENEISH: dict[str, list[Any]] = {
         "AccountsReceivableNetCurrent",
         "AccountsReceivableNet",
         "ReceivablesNetCurrent",
+        # 2026-04-22 universe gap diagnostic: aşağıdaki tag varyantları 40+
+        # non-excluded ticker için Beneish DSRI'yi açar (ALLE, AXON, BSX, CASY,
+        # BKNG tipi; modern XBRL şirketleri "notes and loans" veya "other
+        # receivables" ile birleşik kategoride raporlar).
+        "AccountsNotesAndLoansReceivableNetCurrent",
+        "AccountsAndOtherReceivablesNetCurrent",
+        "AccountsReceivableGrossCurrent",
+        "AccountsAndNotesReceivableNet",
+        # 2026-04-22 gap 2. tur (NFLX/FIX/PH tipi): "trade" AR'ı ayrı
+        # raporlamayan ama content/vendor/other receivables'ı olan şirketler.
+        "OtherReceivablesNetCurrent",
+        "NontradeReceivablesCurrent",
+        # Insurance (healthcare payer): ELV tipi premiums receivable.
+        "PremiumsReceivableAtCarryingValue",
     ],
     "ppe_net": [
         "PropertyPlantAndEquipmentNet",
@@ -121,6 +138,10 @@ _BENEISH: dict[str, list[Any]] = {
         # tag'ıyla raporlar (business model = real estate holdings).
         "RealEstateInvestmentPropertyNet",
         "InvestmentBuildingAndBuildingImprovements",
+        # 2026-04-22 universe gap diagnostic: 80+ non-excluded ticker
+        # (GOOGL, ALB, AMCR, APA, T, AVY, AMZN) finance-lease ROU asset'i
+        # PPE ile birleşik raporlar (ASC 842 sonrası modern tag).
+        "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization",
     ],
     # AQI için kritik (Apple/MSFT tipi şirketler). Yoksa 0 fallback.
     "long_term_securities": [
@@ -135,19 +156,49 @@ _BENEISH: dict[str, list[Any]] = {
         "DepreciationDepletionAndAmortization",
         "DepreciationAndAmortization",
         {"add": ["Depreciation"], "add_or_zero": ["AmortizationOfIntangibleAssets"]},
+        # 2026-04-22 gap diagnostic: BR, FSLR, GE, LEN, WMT tipi birleşik
+        # "accretion" dahil tag — Depreciation/Amortization tek satırda.
+        "DepreciationAmortizationAndAccretionNet",
     ],
     "sga": [
         "SellingGeneralAndAdministrativeExpense",
         {"add": ["GeneralAndAdministrativeExpense", "SellingAndMarketingExpense"]},
+        # 2026-04-22 gap diagnostic (60+ ticker): Amazon-style G&A + Marketing
+        # (ikisinden biri eksik olabilir, sum_if_any esnek alır). BA, BKNG,
+        # AMZN tipi şirketler consolidated SGA tag kullanmaz.
+        {"sum_if_any": [
+            "GeneralAndAdministrativeExpense",
+            "MarketingExpense",
+            "SellingAndMarketingExpense",
+            "SellingExpense",
+            "AdvertisingExpense",
+        ]},
         # Ders 7 Aşama 5: bankacılık fallback. Bankalar SGA yerine
         # "noninterest expense" kategorisi altında raporlar (compensation,
         # occupancy, technology, professional services, other).
         "NoninterestExpense",
+        # 2026-04-22 gap 2. tur (12 ticker — railroads/logistics/defense/
+        # beverages: UNP/NSC/CSX/UPS/FDX/SYY/MNST/UHS/CMCSA/CHRW/LMT/CHTR).
+        # Kapital-yoğun endüstrilerde SGA ayrı satır değil; operating expenses
+        # bütün SGA+COGS'u toplar. Beneish SGAI year-over-year ORAN olduğundan
+        # "operating cost intensity change" proxy'si sinyal taşır (kusurlu ama
+        # sıfırdan iyi — beneish_missing hard-fail olmaktan çıkıyor).
+        "OperatingExpenses",
+        "CostsAndExpenses",
     ],
     "income_from_continuing_operations": [
         "IncomeLossFromContinuingOperations",
         "IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest",
         "NetIncomeLoss",   # discontinued ops yoksa eşdeğer — son çare
+        # 2026-04-22 gap 2. tur (VRSN/ITW/VTRS): modern XBRL'de
+        # "ProfitLoss" = NI including non-controlling interest. Discontinued
+        # ops yoksa IFCO eşdeğeri. NetIncomeLoss bu şirketlerde sadece eski
+        # yıllar için (2009-2014) raporlanıyor.
+        "ProfitLoss",
+        # 2026-04-22 gap diagnostic (16 ticker — CAT, CMI, F, BSX): bazı
+        # şirketler NetIncomeLoss tag'ini kullanmayıp doğrudan common-basic
+        # bazlı raporluyor (preferred/NCI ayrılmış sonrası net).
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
     ],
 }
 

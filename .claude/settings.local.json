@@ -12,7 +12,9 @@
       "Bash(python scripts/weekly_report.py --email --no-open)",
       "Bash(sqlite3 data/vi.db \".schema\")",
       "Bash(python3)",
-      "Bash(python -c ' *)"
+      "Bash(python -c ' *)",
+      "Bash(python scripts/ibkr_test_connection.py)",
+      "Bash(python scripts/execute_batch_orders.py)"
     ]
   }
 }

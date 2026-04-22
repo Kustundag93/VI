@@ -228,6 +228,20 @@ def _seed_company_with_prices(conn, ticker, growth):
     for year in (2019, 2020, 2021, 2022, 2023):
         _seed_metric(conn, ticker, year, "piotroski_fscore", 8)
         _seed_metric(conn, ticker, year, "roic_classical", 0.2)
+        _seed_metric(conn, ticker, year, "roc_greenblatt", 0.3)  # Sprint 2
+        # Magic Formula girdileri
+        conn.execute(
+            """INSERT INTO fundamentals (ticker, concept, fiscal_year, fiscal_period,
+                                         period_end_date, value, source_tag, filing_accession, last_refreshed)
+               VALUES (?, 'net_income', ?, 'FY', ?, 100.0, 'x', NULL, '2026-04-17')""",
+            (ticker, year, f"{year}-12-31"),
+        )
+        conn.execute(
+            """INSERT INTO fundamentals (ticker, concept, fiscal_year, fiscal_period,
+                                         period_end_date, value, source_tag, filing_accession, last_refreshed)
+               VALUES (?, 'diluted_shares', ?, 'FY', ?, 10.0, 'x', NULL, '2026-04-17')""",
+            (ticker, year, f"{year}-12-31"),
+        )
     base = 100.0
     for off in range(6):
         y = 2020 + off

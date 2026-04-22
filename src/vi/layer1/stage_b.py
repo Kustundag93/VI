@@ -1,21 +1,26 @@
-"""Layer 1 Stage B — composite scoring (spec Part III).
+"""Layer 1 Stage B — Greenblatt Magic Formula composite (Sprint 2, 2026-04-22).
 
-Stage A'dan geçen ~200-250 şirkette 5 boyutlu composite skor:
+Sprint 2 rewrite: eski 5-boyutlu weighted composite kaldırıldı — counterfactual
+backtest (2016-2026) aşağıdakini gösterdi:
 
-  Boyut              Ağırlık    Ana metrikler
-  ----------------- --------  -------------------------------------------
-  Ucuzluk (U)        0.25     Earnings yield, FCF yield
-  Kalite (Q)         0.25     Greenblatt ROC, 5yr mean ROIC
-  Finansal Sağlık(H) 0.20     Piotroski/9, Net debt / EBITDA (inv)
-  Momentum (M)       0.15     Revenue 3yr CAGR, ROIC slope
-  Anti-Trap (T)      0.15     ROIC>WACC years, margin stability, share discipline
+  Strateji                Excess vs SPY   Alpha
+  ----------------------  -------------   --------
+  Eski 5-dim composite    -3.74 pp        -1.51%
+  Greenblatt Magic Formula +5.86 pp       +1.84%
 
-v1 sınırları (spec tam liste phase 2):
-  - Altman Z, interest coverage, sector-stratified normalization → phase 2
-  - Universe-wide min-max normalization (percentile rank)
+`composite_score` artık Magic Formula tabanlı universe-wide rank:
+  - Earnings Yield rank (NI / MarketCap) — ucuzluk
+  - Greenblatt ROC rank — kalite
+  - combined_rank = ey_rank + roc_rank (düşük = iyi)
+  - composite_score = 1 - combined_rank / (2*(N-1))  → 0-1 (yüksek = iyi)
+  - + moat overlay (auto_moat_tier_score 0-7, nötr 3, bonus ±0.08)
+  - + compounder overlay (incremental_roic_signal -1..+2, bonus ±0.04)
 
-Composite = Σ(weight × dimension_score), 0-1 scale.
-Ranked top-N → Stage C giriş kümesi.
+5-boyutlu `DimensionScore` audit trail KALIR (diagnostic amaçlı) ama
+composite_score'u etkilemez. Pipeline sort key composite_score'dur.
+
+Stage B'yi Stage A'dan geçenlerin üzerinde çalıştırın; top-N cut pipeline
+(`stage_b_top_n`) tarafından Stage C giriş kümesini belirler.
 """
 from __future__ import annotations
 
@@ -339,6 +344,56 @@ def _sector_for(conn: sqlite3.Connection, ticker: str) -> Optional[str]:
     return row["gics_sector"]
 
 
+def _compute_magic_formula_composite(
+    conn: sqlite3.Connection, tickers: list[str],
+) -> dict[str, float]:
+    """Sprint 2: Greenblatt Magic Formula → 0-1 composite (yüksek = iyi).
+
+    Universe-wide rank (ucuzluk + kalite):
+      combined_rank = ey_rank + roc_rank  (düşük = iyi)
+      base = 1 - combined / (2*(N-1))     (yüksek = iyi)
+    + moat overlay (auto_moat_tier_score 0-7, nötr 3, bonus ±0.08)
+    + compounder overlay (-1..+2, bonus ±0.04)
+    EY veya ROC eksik ticker'lar composite=None. Return dict yalnızca
+    composite hesaplanabilen ticker'ları içerir.
+    """
+    mf_data: dict[str, dict[str, Optional[float]]] = {}
+    for t in tickers:
+        ey = _earnings_yield(conn, t)
+        roc = _latest_metric(conn, t, "roc_greenblatt")
+        if ey is None or roc is None:
+            continue
+        mf_data[t] = {
+            "ey": ey,
+            "roc": roc,
+            "moat": _latest_metric(conn, t, "auto_moat_tier_score"),
+            "comp": _compounder_signal(conn, t),
+        }
+
+    if len(mf_data) < 2:
+        # Tek ticker için rank anlamlı değil; neutral 0.5 ver.
+        return {t: 0.5 for t in mf_data}
+
+    by_ey = sorted(mf_data.keys(), key=lambda t: mf_data[t]["ey"], reverse=True)
+    by_roc = sorted(mf_data.keys(), key=lambda t: mf_data[t]["roc"], reverse=True)
+    ey_rank = {t: i for i, t in enumerate(by_ey)}
+    roc_rank = {t: i for i, t in enumerate(by_roc)}
+    N = len(mf_data)
+    max_combined = 2 * (N - 1)
+
+    composites: dict[str, float] = {}
+    for t in mf_data:
+        combined = ey_rank[t] + roc_rank[t]
+        base = 1.0 - combined / max_combined
+        moat = mf_data[t].get("moat")
+        comp = mf_data[t].get("comp")
+        moat_bonus = (moat - 3.0) * 0.02 if moat is not None else 0.0
+        comp_bonus = comp * 0.02 if comp is not None else 0.0
+        composites[t] = max(0.0, min(1.0, base + moat_bonus + comp_bonus))
+
+    return composites
+
+
 def compute_stage_b_scores(
     conn: sqlite3.Connection,
     tickers: list[str],
@@ -346,18 +401,23 @@ def compute_stage_b_scores(
     sector_stratified: bool = True,
     min_sector_size: int = DEFAULT_MIN_SECTOR_SIZE,
 ) -> list[StageBResult]:
-    """Verilen ticker listesi için Stage B composite skor hesabı.
+    """Verilen ticker listesi için Stage B skor hesabı.
 
-    sector_stratified=True (default): her ticker kendi sektör peer grubu içinde
-    percentile-normalize edilir. Sektörde < `min_sector_size` peer varsa
-    universe-wide fallback.
+    Sprint 2 (2026-04-22): composite_score = Greenblatt Magic Formula
+    (universe-wide EY + ROC rank + moat/compounder overlay). Eski 5-boyutlu
+    weighted composite alpha imha ediyordu (counterfactual 2016-2026:
+    -3.74 pp vs SPY); rewrite edildi. DimensionScore audit trail kalır.
 
-    sector_stratified=False: tüm universe tek grup (eski davranış).
+    sector_stratified: sadece DimensionScore audit'i etkiler (composite
+    score universe-wide Magic Formula'dır).
     """
     if not tickers:
         return []
 
-    # Her ticker için raw metrikler + sektör
+    # Magic Formula composite (primary ranking signal)
+    mf_composites = _compute_magic_formula_composite(conn, tickers)
+
+    # Her ticker için raw metrikler + sektör (audit trail)
     raw_per_ticker: dict[str, dict[str, dict[str, Optional[float]]]] = {}
     sectors: dict[str, Optional[str]] = {}
     for t in tickers:
@@ -439,15 +499,10 @@ def compute_stage_b_scores(
                 metric_percentiles=percentiles,
             )
 
-        # Composite: weight × score, dimension missing ise weight renormalize
-        valid_dims = [
-            (d.weight, d.score) for d in dim_scores.values() if d.score is not None
-        ]
-        if valid_dims:
-            total_weight = sum(w for w, _ in valid_dims)
-            composite = sum(w * s for w, s in valid_dims) / total_weight if total_weight > 0 else None
-        else:
-            composite = None
+        # Sprint 2: composite_score = Magic Formula (universe-wide rank).
+        # 5-dim DimensionScore'lar yukarıda audit amaçlı dolduruldu ama
+        # composite'i etkilemez. Magic Formula için EY+ROC yoksa None.
+        composite = mf_composites.get(ticker)
 
         results.append(StageBResult(
             ticker=ticker,

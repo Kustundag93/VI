@@ -125,21 +125,21 @@ def test_load_thresholds_no_file_returns_defaults(tmp_path):
     result = load_thresholds(override_path=missing)
     assert isinstance(result, Thresholds)
     assert result.stage_a.min_piotroski == 5
-    assert result.decision.proposal_min_piotroski == 7
+    assert result.decision.weekly_report_min_mos == 0.10
 
 
 def test_load_thresholds_partial_override(tmp_path):
     override = tmp_path / "thresholds.json"
     override.write_text(json.dumps({
         "stage_a": {"min_piotroski": 6, "fallback_wacc": 0.12},
-        "decision": {"proposal_min_piotroski": 8},
+        "decision": {"weekly_report_min_mos": 0.15},
     }), encoding="utf-8")
 
     result = load_thresholds(override_path=override)
     # Override'lananlar
     assert result.stage_a.min_piotroski == 6
     assert result.stage_a.fallback_wacc == 0.12
-    assert result.decision.proposal_min_piotroski == 8
+    assert result.decision.weekly_report_min_mos == 0.15
     # Dokunulmamışlar default
     assert result.stage_a.min_cfo_ni_ratio == 0.85
     assert result.stage_b.min_sector_size == 5

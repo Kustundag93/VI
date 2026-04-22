@@ -183,22 +183,25 @@ def test_pass_status_persisted_for_clean_company():
     assert row["passed"] == 1
 
 
-# ---- Filter 3: Piotroski ----
+# ---- Sprint 1.1: Piotroski artık Stage A'yı eleyemez (audit-only) ----
 
-def test_low_piotroski_fails():
+def test_low_piotroski_does_not_fail_stage_a():
+    """Sprint 1.1: Piotroski <5 artık Stage A'da eleme sebebi değil.
+    Fscore alanı audit için doldurulur; gerçek gate Stage C'ye taşındı."""
     conn = _fresh_db()
-    _seed_perfect_company(conn, "BAD")
-    # Latest yıl Piotroski'yi 4'e düşür (<5)
+    _seed_perfect_company(conn, "LOWPIO")
     conn.execute(
-        "UPDATE company_metrics SET value = 4 WHERE ticker='BAD' AND fiscal_year=2023 AND metric_name='piotroski_fscore'"
+        "UPDATE company_metrics SET value = 4 WHERE ticker='LOWPIO' AND fiscal_year=2023 AND metric_name='piotroski_fscore'"
     )
     conn.commit()
-    r = evaluate_ticker(conn, "BAD", now=NOW)
-    assert r.passed is False
-    assert any("piotroski_below_min" in x for x in r.reasons_failed)
+    r = evaluate_ticker(conn, "LOWPIO", now=NOW)
+    assert r.passed is True
+    assert r.piotroski_fscore == 4  # audit değeri yine kayıtlı
+    assert not any("piotroski_below_min" in x for x in r.reasons_failed)
 
 
-def test_piotroski_5_passes():
+def test_piotroski_5_passes_with_audit_value():
+    """Border case: eski davranışta pass olan ticker hâlâ pass."""
     conn = _fresh_db()
     _seed_perfect_company(conn, "MID")
     conn.execute(
@@ -207,24 +210,35 @@ def test_piotroski_5_passes():
     conn.commit()
     r = evaluate_ticker(conn, "MID", now=NOW)
     assert r.piotroski_fscore == 5
-    # Only this check — others seeded to pass
     assert r.passed is True
 
 
-# ---- Filter 4: ROIC > WACC ----
+# ---- Sprint 1.1: ROIC hard cut artık Stage A'da yok (audit-only) ----
 
-def test_roic_below_wacc_any_year_fails():
+def test_roic_below_wacc_does_not_fail_stage_a():
+    """Sprint 1.1: ROIC <= WACC+spread tek başına eleme değil. Cyclical
+    trough (ör. ADI 2024) Stage B/C'ye geçer; 5-yr medyan Stage C'de."""
     conn = _fresh_db()
     _seed_perfect_company(conn, "LOWROIC", wacc=0.08)
-    # Tek bir yılda ROIC'i WACC'ın altına düşür
     conn.execute(
         "UPDATE company_metrics SET value = 0.05 WHERE ticker='LOWROIC' AND fiscal_year=2022 AND metric_name='roic_classical'"
     )
     conn.commit()
     r = evaluate_ticker(conn, "LOWROIC", now=NOW)
-    assert r.passed is False
-    # Sector-aware threshold'dan sonra mesaj formatı: roic_below_threshold:YEAR:...
-    assert any("roic_below_threshold:2022" in x for x in r.reasons_failed)
+    assert r.passed is True
+    assert r.roic_by_year[2022] == pytest.approx(0.05)  # audit değeri kayıtlı
+    assert not any("roic_below_threshold" in x for x in r.reasons_failed)
+
+
+def test_roic_audit_saved_for_all_three_years():
+    """Sprint 1.1: t, t-1, t-2 ROIC değerleri audit için saklanır."""
+    conn = _fresh_db()
+    _seed_perfect_company(conn, "AUDIT", wacc=0.08)
+    r = evaluate_ticker(conn, "AUDIT", now=NOW)
+    assert r.passed is True
+    assert r.evaluation_year == 2023
+    for y in (2023, 2022, 2021):
+        assert r.roic_by_year.get(y) is not None, f"ROIC {y} audit eksik"
 
 
 def test_damodaran_missing_uses_fallback():

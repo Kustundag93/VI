@@ -42,15 +42,27 @@ def _seed_price(conn, ticker, date_str, close):
     )
 
 
-def _seed_full_company_history(conn, ticker, *, piotroski=7, roic=0.20, price_growth=0.10):
-    """3 yıllık veri + 5 yıllık fiyat (2020-01 → 2024-12)."""
+def _seed_fund(conn, ticker, year, concept, value, period_end=None):
+    conn.execute(
+        """INSERT INTO fundamentals (ticker, concept, fiscal_year, fiscal_period,
+                                     period_end_date, value, source_tag, filing_accession, last_refreshed)
+           VALUES (?, ?, ?, 'FY', ?, ?, 'x', NULL, '2026-04-17')""",
+        (ticker, concept, year, period_end or f"{year}-12-31", value),
+    )
+
+
+def _seed_full_company_history(conn, ticker, *, piotroski=7, roic=0.20, price_growth=0.10,
+                                roc_greenblatt=0.30, net_income=100.0, shares=10.0):
+    """3 yıllık veri + 5 yıllık fiyat. Sprint 2: Magic Formula girdilerini
+    (roc_greenblatt metric, net_income + diluted_shares fundamentals) de seed'ler."""
     _seed_company(conn, ticker)
     _seed_universe_add(conn, ticker)
-    # Metrics her yıl için (2019, 2020, 2021, 2022, 2023)
     for year in (2019, 2020, 2021, 2022, 2023):
         _seed_metric(conn, ticker, year, "piotroski_fscore", piotroski)
         _seed_metric(conn, ticker, year, "roic_classical", roic)
-    # Fiyatlar: her yılbaşı 1 Nisan'da (rebalance tarihi için)
+        _seed_metric(conn, ticker, year, "roc_greenblatt", roc_greenblatt)
+        _seed_fund(conn, ticker, year, "net_income", net_income)
+        _seed_fund(conn, ticker, year, "diluted_shares", shares)
     base_price = 100.0
     for year_offset in range(6):
         year = 2020 + year_offset
@@ -139,19 +151,27 @@ def test_cagr_calculation():
 
 # ---- Filtering ----
 
-def test_low_piotroski_ticker_excluded():
+def test_ticker_without_magic_formula_inputs_excluded():
+    """Sprint 2: Magic Formula EY+ROC girdisi eksik ticker scoring'e giremez.
+
+    Eski `min_piotroski` hard cut kaldırıldı (Sprint 1.1). Scorer artık
+    rank-tabanlı; data eksikse pick yok.
+    """
     conn = _temp_db()
     _seed_full_company_history(conn, "GOOD", piotroski=8)
-    _seed_full_company_history(conn, "LOW", piotroski=3)   # below min 5
+    _seed_full_company_history(conn, "NODATA", piotroski=8)
+    # NODATA'nın Magic Formula girdilerini sil (net_income + roc_greenblatt)
+    conn.execute("DELETE FROM fundamentals WHERE ticker='NODATA' AND concept='net_income'")
+    conn.execute("DELETE FROM company_metrics WHERE ticker='NODATA' AND metric_name='roc_greenblatt'")
     conn.commit()
 
     config = BacktestConfig(
         start_date="2020-04-01", end_date="2021-04-01",
-        top_n=5, min_piotroski=5,
+        top_n=5,
     )
     report = run_backtest(conn, config)
     for picks in report.tickers_held:
-        assert "LOW" not in picks
+        assert "NODATA" not in picks
         assert "GOOD" in picks
 
 
@@ -176,10 +196,12 @@ def test_excluded_sector_never_picked():
 
 # ---- Ranking ----
 
-def test_higher_roic_wins_at_tie_piotroski():
+def test_higher_roc_greenblatt_wins():
+    """Sprint 2: Magic Formula — yüksek ROC_Greenblatt rank'ı önce seçer
+    (EY eşitse; burada aynı fiyat + aynı NI → EY tie)."""
     conn = _temp_db()
-    _seed_full_company_history(conn, "HI_ROIC", piotroski=7, roic=0.40)
-    _seed_full_company_history(conn, "LO_ROIC", piotroski=7, roic=0.10)
+    _seed_full_company_history(conn, "HI_ROC", piotroski=7, roic=0.40, roc_greenblatt=0.50)
+    _seed_full_company_history(conn, "LO_ROC", piotroski=7, roic=0.10, roc_greenblatt=0.10)
     conn.commit()
 
     config = BacktestConfig(
@@ -187,9 +209,7 @@ def test_higher_roic_wins_at_tie_piotroski():
         top_n=1,
     )
     report = run_backtest(conn, config)
-    # HI_ROIC should rank first (score = piotroski + min(roic, 0.5)*20)
-    # HI: 7 + 0.4*20 = 15; LO: 7 + 0.1*20 = 9
-    assert report.tickers_held[0] == ["HI_ROIC"]
+    assert report.tickers_held[0] == ["HI_ROC"]
 
 
 # ---- Equal weight ----

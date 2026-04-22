@@ -169,18 +169,20 @@ def test_dimension_has_weight_and_metric_values():
 
 
 def test_composite_normalization_ignores_missing_dimensions():
-    """Eksik dim varsa total_weight'i renormalize et."""
+    """Sprint 2: Magic Formula composite EY (net_income + shares + price) +
+    ROC_Greenblatt gerektirir. Diğer 5-dim girdiler eksik olsa bile composite
+    hesaplanır — DimensionScore audit trail None kalır ama composite çalışır."""
     conn = _temp_db()
-    # AAA: sadece kalite dim'i var (metrics), başka dim'ler için eksik
-    _seed_metric(conn, "AAA", 2023, "roic_classical", 0.2)
-    _seed_metric(conn, "AAA", 2023, "roc_greenblatt", 0.3)
-    # Second ticker for percentile calc
-    _seed_metric(conn, "BBB", 2023, "roic_classical", 0.1)
-    _seed_metric(conn, "BBB", 2023, "roc_greenblatt", 0.15)
+    # Magic Formula için minimum girdi: NI, shares, price, ROC_Greenblatt
+    for t, ni, roc in [("AAA", 100, 0.30), ("BBB", 50, 0.15)]:
+        _seed_fund(conn, t, 2023, "net_income", ni)
+        _seed_fund(conn, t, 2023, "diluted_shares", 10)
+        _seed_price(conn, t, "2026-04-15", 50.0)
+        _seed_metric(conn, t, 2023, "roic_classical", roc)
+        _seed_metric(conn, t, 2023, "roc_greenblatt", roc * 1.5)
     conn.commit()
     results = compute_stage_b_scores(conn, ["AAA", "BBB"])
     aaa = next(r for r in results if r.ticker == "AAA")
-    # kalite has values (percentile works with 2 data points), composite = kalite percentile
     assert aaa.composite_score is not None
 
 

@@ -75,7 +75,7 @@ def test_audit_financial_no_cogs_is_expected_gap():
                  "diluted_shares", "long_term_debt", "retained_earnings",
                  "pretax_income", "tax_expense", "interest_expense"]
     _seed_ticker(conn, "BANK", "Financials",
-                 concepts=universal + ["goodwill", "intangibles_ex_goodwill"],
+                 concepts=universal + ["goodwill", "intangibles_ex_goodwill", "sga"],
                  metrics=list(DERIVED_METRICS),
                  stage_a=True)
     conn.commit()
