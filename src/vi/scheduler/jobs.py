@@ -189,16 +189,6 @@ def _refresh_betas(conn: sqlite3.Connection) -> int:
     return state.records_updated
 
 
-def _refresh_metrics(conn: sqlite3.Connection) -> int:
-    """company_metrics tablosunu fundamentals'dan yeniden hesapla."""
-    from vi.metrics.runner import process_all
-
-    with refresh_session(conn, "metrics") as state:
-        results = process_all(conn)
-        state.records_updated = _sum_positive(results)
-    return state.records_updated
-
-
 def _refresh_market_data(conn: sqlite3.Connection) -> int:
     """PM market_context: VIX term + SPY/ETF forward P/E.
 
@@ -221,45 +211,6 @@ def _refresh_market_data(conn: sqlite3.Connection) -> int:
 
         state.records_updated = total
     return total
-
-
-def _refresh_stage_c(conn: sqlite3.Connection) -> int:
-    """Stage C results'ı invalidate (sec_events update sonrası) ve yeniden hesapla.
-
-    sec_events tablosu güncellendiğinde, stage_c_results cache invalidate edilmelidir
-    çünkü red_flag_count count_red_flags() fonksiyonunda 8-K events'e bağlıdır.
-    """
-    from vi.layer1.stage_c import run_stage_c
-
-    with refresh_session(conn, "stage_c") as state:
-        # 1. Eski cache'i temizle
-        conn.execute("DELETE FROM stage_c_results")
-        conn.commit()
-        log.info("stage_c_results truncated")
-
-        # 2. Stage A passers'i al
-        stage_a_rows = conn.execute(
-            "SELECT DISTINCT ticker FROM stage_a_results WHERE passed = 1"
-        ).fetchall()
-        stage_a_tickers = [row[0] for row in stage_a_rows]
-
-        if not stage_a_tickers:
-            log.warning("stage_c: Stage A result yok")
-            state.records_updated = 0
-            return 0
-
-        # 3. Stage C yeniden hesapla
-        try:
-            results = run_stage_c(conn, stage_a_tickers, persist=True)
-            state.records_updated = len(results)
-            log.info("stage_c recomputed: %d candidates", len(results))
-        except Exception as e:
-            log.exception("stage_c recompute başarısız: %s", e)
-            state.records_updated = -1
-
-        conn.commit()
-
-    return state.records_updated
 
 
 # --- Bundled jobs ---------------------------------------------------------
@@ -385,26 +336,10 @@ def _job_weekly(conn: sqlite3.Connection) -> dict[str, int]:
         out.update(_run_sec_chain_serial(conn))
         out.update(_run_yfinance_chain_serial(conn))
 
-    # stage_c, sec_events sonrası mutlaka rebuild edilmeli (cache invalidation)
-    for name, fn in (
-        ("stage_c", _refresh_stage_c),
-        ("metrics", _refresh_metrics),
-    ):
-        try:
-            out[name] = fn(conn)
-        except Exception:
-            log.exception("%s haftalık job başarısız", name)
-            out[name] = -1
-
-    # DQI audit özeti — weekly trigger sonunda production readiness sinyali.
-    try:
-        from vi.data_quality import format_summary, run_audit
-        report = run_audit(conn)
-        log.info("[DQI] %s", format_summary(report))
-        out["dqi_ready"] = report.dqi_ge_95
-    except Exception:
-        log.exception("DQI audit başarısız (non-critical)")
-        out["dqi_ready"] = -1
+    # NOT: Eski stage_c + metrics + DQI audit adımları felsefe v2 rebuild
+    # kapsamında kaldırıldı. Yeni hesap katmanı inşa edilirken yerine
+    # geçecek adımlar (yatırım yapısı, getiri ölçüleri, peer kıyaslama)
+    # eklenecek.
     return out
 
 

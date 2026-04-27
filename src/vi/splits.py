@@ -209,9 +209,14 @@ def get_adjusted_shares_series(
 ) -> dict[int, float]:
     """Ticker için split-adjusted diluted_shares serisi.
 
-    Convenience: get_concept_series + adjust_shares_series kombinasyonu.
+    fundamentals tablosundan ham diluted_shares serisini çeker, splits
+    geçmişine göre adjust eder.
     """
-    from vi.api import get_concept_series
-
-    raw = get_concept_series(conn, ticker, "diluted_shares")
+    rows = conn.execute(
+        """SELECT fiscal_year, value FROM fundamentals
+           WHERE ticker = ? AND concept = 'diluted_shares' AND fiscal_period = 'FY'
+           ORDER BY fiscal_year""",
+        (ticker.upper(),),
+    ).fetchall()
+    raw = {int(r[0]): float(r[1]) for r in rows if r[1] is not None}
     return adjust_shares_series(conn, ticker, raw)

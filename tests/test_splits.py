@@ -288,36 +288,6 @@ def test_collect_all_continues_on_error():
     assert call_count["n"] == 3
 
 
-# ─────────────────────── moat.get_share_count_change integration ──────
-
-def test_get_share_count_change_uses_split_adjusted():
-    """Integration: NVDA-stili split → get_share_count_change sağlıklı dönmeli."""
-    from vi.moat import get_share_count_change
-
-    conn = _temp_db()
-    # 2019: 620M ham, 2024: 24.8B ham (10:1 split olduktan sonra filed)
-    _seed_fundamental(conn, "NVDA", 2019, "diluted_shares", 620_000_000, "2020-01-31")
-    _seed_fundamental(conn, "NVDA", 2020, "diluted_shares", 620_000_000, "2021-01-31")
-    _seed_fundamental(conn, "NVDA", 2021, "diluted_shares", 620_000_000, "2022-01-31")
-    _seed_fundamental(conn, "NVDA", 2022, "diluted_shares", 620_000_000, "2023-01-31")
-    _seed_fundamental(conn, "NVDA", 2023, "diluted_shares", 620_000_000, "2024-01-31")
-    _seed_fundamental(conn, "NVDA", 2024, "diluted_shares", 6_200_000_000, "2025-01-31")
-    upsert_splits(conn, "NVDA", [("2024-06-10", 10.0)])
-
-    r = get_share_count_change(conn, "NVDA", n_years=6)
-    # Tüm yıllar adjusted birimle 6.2B → pct_change ≈ 0 (no dilution)
-    assert r["pct_change"] == pytest.approx(0.0, abs=1e-9)
-    assert r["annualized_pct"] == pytest.approx(0.0, abs=1e-9)
-
-
-def test_get_share_count_change_without_splits_unchanged():
-    """Splits tablosu boşsa davranış eski raw davranışla aynı — regresyon yok."""
-    from vi.moat import get_share_count_change
-
-    conn = _temp_db()
-    _seed_fundamental(conn, "KO", 2020, "diluted_shares", 4_300_000_000, "2020-12-31")
-    _seed_fundamental(conn, "KO", 2024, "diluted_shares", 4_305_000_000, "2024-12-31")
-
-    r = get_share_count_change(conn, "KO", n_years=5)
-    # ~0.12% dilution
-    assert r["pct_change"] == pytest.approx(0.001162, rel=1e-3)
+# NOT: vi.moat'a bağımlı integration testleri felsefe v2 rebuild
+# kapsamında silindi (vi.moat artık yok). v2 hesap katmanı inşası
+# sırasında share_count_change benzer mantığı yeniden test edilecek.

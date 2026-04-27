@@ -1,12 +1,19 @@
 # Value Investment Agent (VI)
 
+> **⚠️ Rebuild in progress (2026-04-27).** Eski hesap katmanı silindi (DCF, Triangle, Layer 1, vb.).
+> Yeni sistem **[investment-philosophy-v2.md](investment-philosophy-v2.md)** üzerinden inşa ediliyor.
+> Operasyonel rehber: [`CLAUDE.md`](CLAUDE.md). Eski koda erişim: `git show v1-archive:<path>`.
+
 $50K paper trading value investment agent. Deterministik veri katmanı
 (Python + SQLite) ile LLM karar katmanı (Claude Code) birbirinden izole.
 S&P 500 universe, IBKR paper execution, haftalık disiplin.
 
-Felsefe: `C:\Users\Kaan\Downloads\investment-philosophy 1.1.md`
-Spec: `C:\Users\Kaan\Downloads\data-infrastructure-spec.md`
+Felsefe: [investment-philosophy-v2.md](investment-philosophy-v2.md)
 Operasyonel rehber: [`CLAUDE.md`](CLAUDE.md)
+
+---
+
+⚠️ **Aşağıdaki açıklama eski sistemi anlatır, referans için tutuluyor. Yeni sistem henüz inşa aşamasında.**
 
 ---
 
