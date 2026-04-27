@@ -92,19 +92,31 @@ Yatırım yapmak yetmez, **verimli** olması gerekir. Üç ölçüye birlikte ba
 
 Tek bir şirket vakum içinde değerlendirilemez. Yukarıdaki 3 bileşenin **rakiplerle farkı** sıralamayı belirler.
 
-**Rakip eşleştirmesi 7-boyutlu manuel tag sistemiyle yapılır:**
+**Rakip eşleştirmesi pragmatik yaklaşımla yapılır:**
 
-1. GICS sub-industry (158 kategori — taban)
-2. İş modeli tipi (SaaS, marketplace, manufacturing, insurance, asset-management, vb.)
-3. Gelir tekrarlılığı (subscription / transactional / one-time / project)
-4. Müşteri tipi (B2C / B2B / B2G / hibrit)
-5. Sermaye yoğunluğu (capex-light / medium / heavy)
-6. Patent / IP bağımlılığı (var / yok)
-7. Coğrafya (US-only / Global / Emerging)
+```
+"X için peers kim?" sorusu geldiğinde:
+  1. WebSearch: "competitors of X" / "comparable companies to X"
+  2. İlk 3-5 isim al (tipik finans sitelerinin önerdiği peer set)
+  3. O isimlerle finansal kıyas yap (ROIC, marj, büyüme, vb.)
+```
 
-İki şirket "rakip" sayılır = bu 7 boyuttan **en az 4-5'i örtüşür**.
+Üzerine fazla düşünmeyiz. Peer kim olduğunun **aşırı doğru** olması gerekmiyor — kıyas asıl metriklerle yapılır. Standart finans sitelerinin (Yahoo Finance, Seeking Alpha, MarketChameleon) önerdiği peer set genellikle yeterli.
 
-Tag'leme süreci: pilot 20 şirket → değerlendirme → tam roll-out (~500 şirket × 7 boyut = ~3500 manuel karar).
+**Niye manuel tag sistemi değil (önceden planlanmıştı, terk edildi):**
+
+- 3500 manuel tag yargıyı sayıya çevirme operasyonu — felsefe v2'nin meta prensibi "sayı yargının yerine geçmez" ile çelişir
+- Hibrit şirketler tek kategoriye sokulamaz
+- Tag'ler eskiyor, web fresh
+
+**Peer tanımlama vs peer karşılaştırma ayrımı:**
+
+```
+LLM görevi:  Web'den 3-5 peer ismi çek (kısa, hızlı)
+Kod görevi:  O peer set ile metrik kıyas (deterministic)
+```
+
+LLM kim olduğunu söyler, deterministic kod metrik kıyaslar. Peer setinin %100 doğru olması gerekmiyor — yaklaşık doğru yeterli.
 
 ---
 
@@ -313,4 +325,4 @@ Felsefe değişebilir, ama değişiklikler **bilinçli** yapılmalı:
 
 ---
 
-**Son not:** Bu doküman uygulamaya geçmeden önce, **manuel rakip eşleştirmesi (7-boyutlu tag sistemi) pilot 20 şirketle test edilecek.** Pilot sonucu felsefeyi geri besleyebilir. Tag süreci başarısızsa (örn: tag'leme tutarsız, sübjektif çok yüksek), hibrit yaklaşıma dönüş yapılabilir.
+**Son not (revize 2026-04-27):** İlk taslakta peer eşleştirmesi için 7-boyutlu manuel tag sistemi planlanmıştı. MAG 7 ile yapılan pilot sonucu bu yaklaşım terk edildi — 3500 manuel kararla yargıyı sayıya çevirmeye çalışmak felsefenin "sayı yargının yerine geçmez" prensibiyle çelişiyordu. Yeni yaklaşım: peer identification LLM tarafından on-demand yapılır (yukarıda Bileşen 1.4'te detaylı). Pre-computed pilot tag'leri silindi.
